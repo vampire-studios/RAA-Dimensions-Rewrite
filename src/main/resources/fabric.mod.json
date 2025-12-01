@@ -1,0 +1,28 @@
+{
+	"schemaVersion": 1,
+	"id": "raa_dimensions",
+	"version": "${version}",
+	"name": "RAA: Dimensions",
+	"description": "",
+	"authors": [],
+	"contact": {},
+	"license": "MIT",
+	"icon": "assets/raa_dimensions/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"client": [
+			"net.vampirestudios.raa_dimensions.client.RAADimensionsClient"
+		],
+		"main": [
+			"net.vampirestudios.raa_dimensions.RAADimensions"
+		]
+	},
+	"mixins": [
+		"raa_dimensions.mixins.json"
+	],
+	"depends": {
+		"fabricloader": ">=0.18.0",
+		"fabric": "*",
+		"minecraft": ">=1.21.11-alpha.25.46.a"
+	}
+}
