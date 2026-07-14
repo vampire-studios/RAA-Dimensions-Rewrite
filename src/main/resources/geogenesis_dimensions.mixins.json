@@ -1,0 +1,22 @@
+{
+	"required": true,
+	"minVersion": "0.8",
+	"package": "net.vampirestudios.geogenesis_dimensions.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"mixins": [
+		"FeatureSorterMixin",
+		"RegistryLoadTaskMixin",
+		"ResourceManagerRegistryLoadTaskMixin",
+		"RuntimeResourcePackListResourcesMixin",
+		"ServerPacksSourceMixin"
+	],
+	"client": [
+		"WorldOpenFlowsMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}
