@@ -34,6 +34,11 @@ public final class MaterialColorTable {
 		WOOD_COLORS.put(index, new Entry(woodColor, barkColor, woodColor));
 	}
 
+	public static void putWoodLeaves(int index, int leavesColor) {
+		Entry entry = WOOD_COLORS.getOrDefault(index, fallback());
+		WOOD_COLORS.put(index, new Entry(entry.primaryColor(), entry.barkColor(), leavesColor));
+	}
+
 	public static void putLeaves(int index, int color) {
 		LEAVES_COLORS.put(index, color);
 	}
@@ -48,6 +53,10 @@ public final class MaterialColorTable {
 
 	public static int barkColor(int index) {
 		return WOOD_COLORS.getOrDefault(index, fallback()).barkColor();
+	}
+
+	public static int woodLeavesColor(int index) {
+		return WOOD_COLORS.getOrDefault(index, fallback()).leavesColor();
 	}
 
 	public static int leavesColor(int index) {

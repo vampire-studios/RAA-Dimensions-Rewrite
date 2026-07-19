@@ -117,9 +117,68 @@ public final class MaterialColors {
 	}
 
 	public static int leavesColor(Random rng, DimensionPalette palette, int ordinal, int count) {
+		if (count > 1) {
+			float position = leafVariantPosition(ordinal, count);
+			float h = wrapHue(palette.leavesHue() + position * 0.58f + jitter(rng, 0.045f));
+			float lightness = clamp(palette.leavesLightness() + position * 0.22f + jitter(rng, 0.025f), 0.32f, 0.76f);
+			float chroma = lerp(0.13f, 0.27f, rng.nextFloat());
+			return OKLCh.oklch(lightness, chroma, h) & 0xFFFFFF;
+		}
 		float h = wrapHue(palette.leavesHue() + ordinalOffset(ordinal, count, 0.42f) + jitter(rng, 0.06f));
 		float lightness = clamp(palette.leavesLightness() + ordinalOffset(ordinal, count, 0.16f) + jitter(rng, 0.035f), 0.34f, 0.72f);
 		float chroma = lerp(0.10f, 0.24f, rng.nextFloat());
 		return OKLCh.oklch(lightness, chroma, h) & 0xFFFFFF;
+	}
+
+	private static float leafVariantPosition(int ordinal, int count) {
+		if (count == 2) {
+			return ordinal == 0 ? 0.0f : 0.5f;
+		}
+		if (count == 3) {
+			return switch (ordinal) {
+				case 0 -> -0.5f;
+				case 1 -> 0.0f;
+				default -> 0.5f;
+			};
+		}
+		if (count == 4) {
+			return switch (ordinal) {
+				case 0 -> -0.55f;
+				case 1 -> -0.25f;
+				case 2 -> 0.25f;
+				default -> 0.55f;
+			};
+		}
+		if (count == 5) {
+			return switch (ordinal) {
+				case 0 -> -0.6f;
+				case 1 -> -0.3f;
+				case 2 -> 0.0f;
+				case 3 -> 0.3f;
+				default -> 0.6f;
+			};
+		}
+		if (count == 6) {
+			return switch (ordinal) {
+				case 0 -> -0.7f;
+				case 1 -> -0.45f;
+				case 2 -> -0.2f;
+				case 3 -> 0.2f;
+				case 4 -> 0.45f;
+				default -> 0.7f;
+			};
+		}
+		if (count == 7) {
+			return switch (ordinal) {
+				case 0 -> -0.75f;
+				case 1 -> -0.5f;
+				case 2 -> -0.25f;
+				case 3 -> 0.0f;
+				case 4 -> 0.25f;
+				case 5 -> 0.5f;
+				default -> 0.75f;
+			};
+		}
+		return ordinalOffset(ordinal, count, 1.5f);
 	}
 }

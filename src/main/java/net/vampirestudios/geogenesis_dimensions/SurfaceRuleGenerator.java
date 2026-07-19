@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
@@ -54,7 +55,7 @@ final class SurfaceRuleGenerator {
 	private SurfaceRuleGenerator() {}
 
 	/** Registers the noise_settings resource and returns its "namespace:path" reference for the dimension json's "settings" field. */
-	static String registerNoiseSettings(RuntimeResourcePack rrp, String dimensionPath, TerrainProfile profile,
+	static Identifier registerNoiseSettings(RuntimeResourcePack rrp, String dimensionPath, TerrainProfile profile,
 			Map<Identifier, String> biomeIdToName, Map<Identifier, BiomeKind> biomeIdToKind,
 			MaterialAssignment materials, Random r) {
 		JsonObject root = new Gson().fromJson(template(), JsonObject.class);
@@ -85,7 +86,7 @@ final class SurfaceRuleGenerator {
 				int stoneIndex = materials.hasAccentStones() ? materials.accentStone(i) : primaryStone;
 				int altStoneIndex = materials.hasAccentStones() ? materials.accentStone(i + 1) : materials.deepStone();
 				undergroundSequence.add(condition(biomeCondition(biomeId),
-						blockRule(undergroundBiomeState(kind, entry.getValue(), stoneIndex, altStoneIndex, r))));
+						undergroundBiomeRule(kind, stoneIndex, altStoneIndex, r)));
 			} else if (materials.hasAccentStones() && i % 2 == 1) {
 				undergroundSequence.add(condition(biomeCondition(biomeId), blockRule(materials.accentStone(i))));
 			}
@@ -94,30 +95,31 @@ final class SurfaceRuleGenerator {
 		undergroundSequence.add(condition(notCondition(yAbove(0)), blockRule(materials.deepStone())));
 		undergroundSequence.add(blockRule(primaryStone));
 
-		JsonObject underground = sequence(undergroundSequence);
+		String undergroundRuleRef = registerMaterialRule(rrp, dimensionPath + "/underground", sequence(undergroundSequence));
+		String surfaceRuleRef = registerMaterialRule(rrp, dimensionPath + "/surface",
+				surfaceRule(rrp, dimensionPath, profile, biomeIdToName, biomeIdToKind, materials, r));
 		JsonObject aboveSurfaceCondition = condition(abovePreliminarySurface(),
-				surfaceRule(profile, biomeIdToName, biomeIdToKind, materials, r));
+				ruleReference(surfaceRuleRef));
 
 		JsonArray topSequence = new JsonArray();
 		topSequence.add(new JsonPrimitive("minecraft:bedrock_floor"));
 		topSequence.add(aboveSurfaceCondition);
-		topSequence.add(underground);
+		topSequence.add(new JsonPrimitive(undergroundRuleRef));
 
-		JsonObject materialRule = new JsonObject();
-		materialRule.addProperty("type", "minecraft:sequence");
-		materialRule.add("sequence", topSequence);
-		root.add("material_rule", materialRule);
+		String materialRuleRef = registerMaterialRule(rrp, dimensionPath + "/main", sequence(topSequence));
+		root.addProperty("material_rule", materialRuleRef);
 
 		String path = "worldgen/noise_settings/" + dimensionPath + "_settings";
 		Identifier id = Identifier.fromNamespaceAndPath(MOD_ID, path + ".json");
 		rrp.addResource(PackType.SERVER_DATA, id, root.toString().getBytes(StandardCharsets.UTF_8));
 
-		return MOD_ID + ":" + dimensionPath + "_settings";
+		return Identifier.fromNamespaceAndPath(MOD_ID, dimensionPath + "_settings");
 	}
 
-	private static JsonObject surfaceRule(TerrainProfile profile, Map<Identifier, String> biomeIdToName,
+	private static JsonObject surfaceRule(RuntimeResourcePack rrp, String dimensionPath, TerrainProfile profile, Map<Identifier, String> biomeIdToName,
 			Map<Identifier, BiomeKind> biomeIdToKind, MaterialAssignment materials, Random r) {
 		JsonArray surfaceSequence = new JsonArray();
+		Map<String, String> sharedLayers = new LinkedHashMap<>();
 		int i = 0;
 		for (Map.Entry<Identifier, String> entry : biomeIdToName.entrySet()) {
 			Identifier biomeId = entry.getKey();
@@ -125,13 +127,24 @@ final class SurfaceRuleGenerator {
 			int altStoneIndex = materials.hasAccentStones() ? materials.accentStone(i + 1) : materials.deepStone();
 			SurfacePalette palette = surfacePalette(profile, biomeIdToKind.get(biomeId), entry.getValue(),
 					stoneIndex, altStoneIndex, r);
-			surfaceSequence.add(condition(biomeCondition(biomeId), surfaceLayers(palette)));
+			surfaceSequence.add(condition(biomeCondition(biomeId),
+					ruleReference(sharedSurfaceLayer(rrp, dimensionPath, sharedLayers, palette))));
 			i++;
 		}
 
 		SurfacePalette fallback = profileFallbackPalette(profile, materials.primaryStone(), materials.deepStone(), r);
-		surfaceSequence.add(surfaceLayers(fallback));
+		surfaceSequence.add(ruleReference(sharedSurfaceLayer(rrp, dimensionPath, sharedLayers, fallback)));
 		return sequence(surfaceSequence);
+	}
+
+	private static String sharedSurfaceLayer(RuntimeResourcePack rrp, String dimensionPath, Map<String, String> sharedLayers,
+			SurfacePalette palette) {
+		String key = palette.top().toString() + "|" + palette.filler();
+		String existing = sharedLayers.get(key);
+		if (existing != null) return existing;
+		String ref = registerMaterialRule(rrp, dimensionPath + "/surface_layer/" + sharedLayers.size(), surfaceLayers(palette));
+		sharedLayers.put(key, ref);
+		return ref;
 	}
 
 	private static JsonObject surfaceLayers(SurfacePalette palette) {
@@ -152,7 +165,7 @@ final class SurfaceRuleGenerator {
 					: new SurfacePalette(vanillaBlockState("minecraft:gravel"), materialStoneState(stoneIndex));
 
 			case SWAMP, MANGROVE_SWAMP, MARSH, BOG, FEN -> new SurfacePalette(
-					choice(r, vanillaBlockState("minecraft:mud"), vanillaBlockState("minecraft:clay"),
+					choice(r, vanillaBlockState("minecraft:mud"), vanillaBlockState("minecraft:grass_block"),
 							vanillaBlockState("minecraft:grass_block")),
 					choice(r, vanillaBlockState("minecraft:mud"), vanillaBlockState("minecraft:clay"),
 							vanillaBlockState("minecraft:dirt")));
@@ -198,23 +211,23 @@ final class SurfaceRuleGenerator {
 
 			case MUSHROOM_FIELDS, FUNGAL_FOREST -> new SurfacePalette(
 					choice(r, vanillaBlockState("minecraft:mycelium"), vanillaBlockState("minecraft:moss_block")),
-					choice(r, vanillaBlockState("minecraft:dirt"), vanillaBlockState("minecraft:rooted_dirt"),
-							materialStoneState(stoneIndex)));
+					topsoilFiller(r));
 			case GLOWING_FOREST -> new SurfacePalette(
 					choice(r, vanillaBlockState("minecraft:moss_block"), vanillaBlockState("minecraft:grass_block")),
-					choice(r, vanillaBlockState("minecraft:rooted_dirt"), materialStoneState(stoneIndex)));
+					choice(r, vanillaBlockState("minecraft:rooted_dirt"), vanillaBlockState("minecraft:dirt"),
+							vanillaBlockState("minecraft:moss_block")));
 			case SHADOW_FEN -> new SurfacePalette(
 					choice(r, vanillaBlockState("minecraft:mud"), vanillaBlockState("minecraft:mycelium"),
-							materialStoneState(stoneIndex)),
+							vanillaBlockState("minecraft:moss_block")),
 					choice(r, vanillaBlockState("minecraft:mud"), vanillaBlockState("minecraft:rooted_dirt"),
-							materialStoneState(altStoneIndex)));
+							vanillaBlockState("minecraft:clay")));
 
 			case SKY_ISLANDS_BARREN, SKY_ISLANDS_STONY -> rockyPalette(stoneIndex, altStoneIndex, r);
 			case SKY_ISLANDS_LUSH, VOID_MEADOW -> new SurfacePalette(
-					choice(r, vanillaBlockState("minecraft:grass_block"), vanillaBlockState("minecraft:moss_block"),
-							materialStoneState(stoneIndex)),
+					choice(r, vanillaBlockState("minecraft:grass_block"), vanillaBlockState("minecraft:grass_block"),
+							vanillaBlockState("minecraft:moss_block")),
 					choice(r, vanillaBlockState("minecraft:dirt"), vanillaBlockState("minecraft:coarse_dirt"),
-							materialStoneState(altStoneIndex)));
+							vanillaBlockState("minecraft:rooted_dirt")));
 			case END_ISLANDS -> new SurfacePalette(
 					choice(r, vanillaBlockState("minecraft:end_stone"), materialStoneState(stoneIndex)),
 					choice(r, vanillaBlockState("minecraft:end_stone"), materialStoneState(altStoneIndex)));
@@ -235,9 +248,9 @@ final class SurfaceRuleGenerator {
 					BLOSSOM_FOREST -> livingPalette(r);
 			case PLAINS, MEADOW, PRAIRIE, SAVANNA, STEPPE -> new SurfacePalette(
 					choice(r, vanillaBlockState("minecraft:grass_block"), vanillaBlockState("minecraft:coarse_dirt"),
-							materialStoneState(stoneIndex)),
+							vanillaBlockState("minecraft:grass_block")),
 					choice(r, vanillaBlockState("minecraft:dirt"), vanillaBlockState("minecraft:coarse_dirt"),
-							materialStoneState(altStoneIndex)));
+							vanillaBlockState("minecraft:rooted_dirt")));
 		};
 	}
 
@@ -248,22 +261,17 @@ final class SurfaceRuleGenerator {
 				|| kind == BiomeKind.DEEP_DARK;
 	}
 
-	private static JsonObject undergroundBiomeState(BiomeKind kind, String biomeName, int stoneIndex, int altStoneIndex, Random r) {
-		String name = biomeName == null ? "" : biomeName.toLowerCase(Locale.ROOT);
-		if (containsAny(name, "sulfur", "sulphur", "vent", "brimstone")) {
-			return choice(r, vanillaBlockState("minecraft:basalt"), vanillaBlockState("minecraft:blackstone"),
-					vanillaBlockState("minecraft:netherrack"), materialStoneState(stoneIndex));
-		}
+	private static JsonElement undergroundBiomeRule(BiomeKind kind, int stoneIndex, int altStoneIndex, Random r) {
 		return switch (kind) {
-			case CAVERN_LUSH -> choice(r, vanillaBlockState("minecraft:moss_block"), vanillaBlockState("minecraft:clay"),
-					materialStoneState(stoneIndex));
-			case CAVERN_DRIPSTONE -> choice(r, vanillaBlockState("minecraft:dripstone_block"), vanillaBlockState("minecraft:tuff"),
-					materialStoneState(stoneIndex));
-			case CAVERN_CRYSTAL -> choice(r, vanillaBlockState("minecraft:calcite"), vanillaBlockState("minecraft:smooth_basalt"),
-					materialStoneState(altStoneIndex));
-			case DEEP_DARK -> choice(r, vanillaBlockState("minecraft:sculk"), vanillaBlockState("minecraft:deepslate"),
-					materialStoneState(altStoneIndex));
-			default -> materialStoneState(stoneIndex);
+			case CAVERN_LUSH -> blockRule(choice(r, vanillaBlockState("minecraft:moss_block"), vanillaBlockState("minecraft:clay"),
+					materialStoneState(stoneIndex)));
+			case CAVERN_DRIPSTONE -> blockRule(choice(r, vanillaBlockState("minecraft:dripstone_block"), vanillaBlockState("minecraft:tuff"),
+					materialStoneState(stoneIndex)));
+			case CAVERN_CRYSTAL -> blockRule(choice(r, vanillaBlockState("minecraft:calcite"), vanillaBlockState("minecraft:smooth_basalt"),
+					materialStoneState(altStoneIndex)));
+			case DEEP_DARK -> blockRule(choice(r, vanillaBlockState("minecraft:sculk"), vanillaBlockState("minecraft:deepslate"),
+					materialStoneState(altStoneIndex)));
+			default -> blockRule(materialStoneState(stoneIndex));
 		};
 	}
 
@@ -298,7 +306,7 @@ final class SurfaceRuleGenerator {
 			case MARSHLAND, BASINS -> new SurfacePalette(
 					choice(r, vanillaBlockState("minecraft:mud"), vanillaBlockState("minecraft:clay")),
 					choice(r, vanillaBlockState("minecraft:mud"), vanillaBlockState("minecraft:clay"),
-							materialStoneState(stoneIndex)));
+							vanillaBlockState("minecraft:dirt")));
 			case ARCHIPELAGO, OCEANIC, ABYSSAL -> new SurfacePalette(
 					choice(r, vanillaBlockState("minecraft:gravel"), vanillaBlockState("minecraft:sand"),
 							vanillaBlockState("minecraft:clay")),
@@ -316,9 +324,9 @@ final class SurfaceRuleGenerator {
 					rockyPalette(stoneIndex, altStoneIndex, r);
 			case SKYLANDS -> new SurfacePalette(
 					choice(r, vanillaBlockState("minecraft:grass_block"), vanillaBlockState("minecraft:moss_block"),
-							materialStoneState(stoneIndex)),
+							vanillaBlockState("minecraft:coarse_dirt")),
 					choice(r, vanillaBlockState("minecraft:dirt"), vanillaBlockState("minecraft:coarse_dirt"),
-							materialStoneState(altStoneIndex)));
+							vanillaBlockState("minecraft:rooted_dirt")));
 			default -> livingPalette(r);
 		};
 	}
@@ -326,9 +334,13 @@ final class SurfaceRuleGenerator {
 	private static SurfacePalette livingPalette(Random r) {
 		return new SurfacePalette(
 				choice(r, vanillaBlockState("minecraft:grass_block"), vanillaBlockState("minecraft:podzol"),
-						vanillaBlockState("minecraft:moss_block")),
-				choice(r, vanillaBlockState("minecraft:dirt"), vanillaBlockState("minecraft:rooted_dirt"),
-						vanillaBlockState("minecraft:coarse_dirt")));
+						vanillaBlockState("minecraft:moss_block"), vanillaBlockState("minecraft:grass_block")),
+				topsoilFiller(r));
+	}
+
+	private static JsonObject topsoilFiller(Random r) {
+		return choice(r, vanillaBlockState("minecraft:dirt"), vanillaBlockState("minecraft:rooted_dirt"),
+				vanillaBlockState("minecraft:coarse_dirt"));
 	}
 
 	private static SurfacePalette rockyPalette(int stoneIndex, int altStoneIndex, Random r) {
@@ -419,6 +431,16 @@ final class SurfaceRuleGenerator {
 		rule.addProperty("type", "minecraft:sequence");
 		rule.add("sequence", sequence);
 		return rule;
+	}
+
+	private static JsonPrimitive ruleReference(String id) {
+		return new JsonPrimitive(id);
+	}
+
+	private static String registerMaterialRule(RuntimeResourcePack rrp, String rulePath, JsonObject rule) {
+		Identifier id = Identifier.fromNamespaceAndPath(MOD_ID, "worldgen/material_rule/" + rulePath + ".json");
+		rrp.addResource(PackType.SERVER_DATA, id, rule.toString().getBytes(StandardCharsets.UTF_8));
+		return MOD_ID + ":" + rulePath;
 	}
 
 	private static JsonObject condition(JsonObject ifTrue, JsonElement thenRun) {

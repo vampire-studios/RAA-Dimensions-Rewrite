@@ -19,18 +19,6 @@ public final class SeedNameGenerator {
     //  General helpers
     // ============================================================
 
-    /** Deterministic short hash helper, useful for IDs. */
-    public static String shortHash(long seed) {
-        long x = seed ^ (seed >>> 33);
-        x *= 0xff51afd7ed558ccdL;
-        x ^= (x >>> 33);
-        x *= 0xc4ceb9fe1a85ec53L;
-        x ^= (x >>> 33);
-        long positive = x & 0x7fffffffffffffffL;
-        String base = Long.toString(positive, 36);
-        return base.length() > 6 ? base.substring(0, 6) : base;
-    }
-
     private static String pick(Random r, String[] arr) {
         return arr[r.nextInt(arr.length)];
     }
@@ -41,201 +29,269 @@ public final class SeedNameGenerator {
 
     // Forest-style bases
     private static final String[] TEMPERATE_FOREST_BASES = {
-            "Forest", "Oak Forest", "Mixed Forest"
+            "Forest", "Oak Forest", "Mixed Forest", "Woodland", "Old Growth Forest", "Birchwood",
+            "Oakwood", "Greenwood", "Leafy Woods", "Briar Forest", "Mosswood", "Fernwood"
     };
 
     private static final String[] BOREAL_FOREST_BASES = {
-            "Taiga", "Spruce Forest", "Pine Forest"
+            "Taiga", "Spruce Forest", "Pine Forest", "Fir Forest", "Snowy Woods", "Boreal Woods",
+            "Needlewood", "Cold Taiga", "Frostpine Forest", "Tamarack Woods", "Northwood", "Larch Forest"
     };
 
     private static final String[] TROPICAL_FOREST_BASES = {
-            "Jungle", "Rainforest"
+            "Jungle", "Rainforest", "Canopy Jungle", "Vine Jungle", "Monsoon Forest", "Palm Grove",
+            "Tropical Wilds", "Green Tangle", "Rainwood", "Orchid Jungle", "Bamboo Jungle", "Steamy Forest"
     };
 
     private static final String[] AUTUMN_FOREST_BASES = {
-            "Autumn Forest", "Redleaf Forest"
+            "Autumn Forest", "Redleaf Forest", "Goldleaf Woods", "Copperwood", "Falling Leaves",
+            "Harvest Forest", "Maple Grove", "Russet Woods", "Amberleaf Forest", "October Woods"
     };
 
     private static final String[] BLOSSOM_FOREST_BASES = {
-            "Blossom Forest", "Cherry Grove"
+            "Blossom Forest", "Cherry Grove", "Flowering Woods", "Petal Grove", "Pinkwood",
+            "Spring Grove", "Blooming Forest", "Orchard Woods", "Roseleaf Grove", "Blossom Thicket"
+    };
+
+    private static final String[] MEDITERRANEAN_FOREST_BASES = {
+            "Forest", "Dry Woodland", "Olive Grove", "Cypress Woods", "Sunwood", "Scrub Forest",
+            "Chaparral", "Laurel Woodland", "Stone Pine Woods", "Warm Grove"
     };
 
     // Plains / grassland bases
     private static final String[] PLAINS_BASES = {
-            "Plains", "Grassland"
+            "Plains", "Grassland", "Open Fields", "Prairie", "Windgrass Plains", "Pasture",
+            "Rolling Fields", "Green Steppe", "Meadowplain", "Wide Grasslands"
+    };
+
+    private static final String[] PRAIRIE_BASES = {
+            "Prairie", "Tallgrass Prairie", "Open Prairie", "Flower Prairie", "Wind Prairie",
+            "Big Grass", "Rolling Prairie", "Golden Prairie", "Wild Prairie", "Grass Sea"
     };
 
     private static final String[] MEADOW_BASES = {
-            "Meadow", "Wildflower Meadow"
+            "Meadow", "Wildflower Meadow", "Blooming Meadow", "Cloverfield", "Flowerfield",
+            "Soft Meadow", "Bee Meadow", "Sunlit Meadow", "Herbfield", "Petal Plain"
     };
 
     private static final String[] SAVANNA_BASES = {
-            "Savanna", "Dry Grassland"
+            "Savanna", "Dry Grassland", "Acacia Savanna", "Sunplain", "Golden Grassland",
+            "Scrubland", "Thorn Savanna", "Dry Steppe", "Baobab Plain", "Heatgrass"
     };
 
     private static final String[] STEPPE_BASES = {
-            "Steppe", "Open Steppe"
+            "Steppe", "Open Steppe", "Cold Steppe", "Wind Steppe", "Shortgrass Steppe",
+            "Stone Steppe", "Dry Prairie", "Endless Steppe", "Greygrass", "High Steppe"
     };
 
     // Wetlands
     private static final String[] SWAMP_BASES = {
-            "Swamp", "Wetlands"
+            "Swamp", "Wetlands", "Mire", "Low Marsh", "Boggy Woods", "Murkwater",
+            "Sinking Swamp", "Willow Swamp", "Peatlands", "Reed Swamp"
     };
 
     private static final String[] MANGROVE_BASES = {
-            "Mangrove Swamp", "Mangrove Wetlands"
+            "Mangrove Swamp", "Mangrove Wetlands", "Rooted Coast", "Mangrove Tangle",
+            "Tidal Mangroves", "Redroot Swamp", "Brackish Mangroves", "Rootwater"
     };
 
     private static final String[] MARSH_BASES = {
-            "Marsh", "Reed Marsh"
+            "Marsh", "Reed Marsh", "Rush Marsh", "Lowwater Marsh", "Sedge Marsh",
+            "Mudflat Marsh", "Misty Marsh", "Frog Marsh", "Floodmarsh", "Reedbeds"
     };
 
     private static final String[] BOG_BASES = {
-            "Bog", "Peat Bog"
+            "Bog", "Peat Bog", "Moss Bog", "Sour Bog", "Blackwater Bog", "Quaking Bog",
+            "Bogland", "Mire Bog", "Sphagnum Bog", "Sunken Bog"
     };
 
     private static final String[] FEN_BASES = {
-            "Fen", "Wet Fen"
+            "Fen", "Wet Fen", "Reed Fen", "Sedge Fen", "Low Fen", "Spring Fen",
+            "Misty Fen", "Peat Fen", "Clearwater Fen", "Moss Fen"
     };
 
     // Deserts
     private static final String[] DESERT_SANDY_BASES = {
-            "Desert", "Sand Dunes"
+            "Desert", "Sand Dunes", "Erg", "Dunefield", "Sand Sea", "Mirage Desert",
+            "Sun Desert", "Golden Wastes", "Dry Basin", "Sandy Expanse"
     };
 
     private static final String[] DESERT_ROCKY_BASES = {
-            "Rocky Desert", "Stony Desert"
+            "Rocky Desert", "Stony Desert", "Badlands", "Mesa Desert", "Gravel Wastes",
+            "Canyon Desert", "Scrub Desert", "Stone Flats", "Dry Uplands", "Redrock Desert"
+    };
+
+    private static final String[] SEMI_ARID_GRASSLAND_BASES = {
+            "Semi-Arid Grassland", "Dry Prairie", "Scrub Grassland", "Thorn Grassland",
+            "Sparse Steppe", "Sunbaked Grassland", "Brushland", "Dry Savanna", "Shortgrass Plain"
     };
 
     private static final String[] SALT_FLATS_BASES = {
-            "Salt Flats", "Salt Desert"
+            "Salt Flats", "Salt Desert", "White Flats", "Brine Flats", "Dry Lakebed",
+            "Alkali Flats", "Crystal Pan", "Salt Pan", "Bleached Flats", "Mineral Flats"
     };
 
     // Mountains / highlands / tundra
     private static final String[] MOUNTAIN_BASES = {
-            "Mountains", "Peaks", "Highlands"
+            "Mountains", "Peaks", "Highlands", "Crags", "Ridges", "Massif", "Alpine Heights",
+            "Stonehorns", "Cloud Peaks", "Mountain Range", "Sky Ridges", "Uplands"
+    };
+
+    private static final String[] HIGHLANDS_BASES = {
+            "Highlands", "Uplands", "Heather Highlands", "Moorland Heights", "High Moors",
+            "Rolling Uplands", "Windy Highlands", "Stone Highlands", "Cloudlands", "Rough Country"
     };
 
     private static final String[] STONY_PEAKS_BASES = {
-            "Stony Peaks", "Rocky Peaks"
+            "Stony Peaks", "Rocky Peaks", "Needle Peaks", "Bare Peaks", "Granite Peaks",
+            "Shattered Peaks", "Knife Ridges", "Stone Teeth", "Grey Summits", "Crag Peaks"
     };
 
     private static final String[] TUNDRA_BASES = {
-            "Tundra", "Frozen Tundra"
+            "Tundra", "Frozen Tundra", "Snowfields", "Ice Steppe", "Polar Wastes",
+            "Cold Barrens", "Rime Plains", "Frost Flats", "Bleak Tundra", "Arctic Heath"
     };
 
     private static final String[] VOLCANIC_MOUNTAIN_BASES = {
-            "Volcanic Peaks", "Ashen Peaks"
+            "Volcanic Peaks", "Ashen Peaks", "Cinder Peaks", "Magma Highlands",
+            "Basalt Peaks", "Smoking Mountains", "Caldera Peaks", "Firecrags", "Lava Ridges"
     };
 
     // Coasts / ocean / rivers
     private static final String[] COAST_BEACH_BASES = {
-            "Beach", "Sandy Shore"
+            "Beach", "Sandy Shore", "Shell Beach", "Tide Beach", "Warm Shore",
+            "Driftwood Coast", "White Sands", "Pebble Beach", "Sunset Shore", "Foamstrand"
     };
 
     private static final String[] COAST_CLIFF_BASES = {
-            "Cliffs", "Rocky Coast"
+            "Cliffs", "Rocky Coast", "Sea Cliffs", "Wind Cliffs", "Breaker Cliffs",
+            "Salt Cliffs", "Gull Cliffs", "Stone Coast", "Cliffshore", "Wavecut Coast"
     };
 
     private static final String[] COAST_DUNES_BASES = {
-            "Dunes", "Coastal Dunes"
+            "Dunes", "Coastal Dunes", "Marram Dunes", "Salt Dunes", "Wind Dunes",
+            "Shore Dunes", "Grass Dunes", "Sandspits", "Tide Dunes", "Rolling Dunes"
     };
 
     private static final String[] OCEAN_TEMPERATE_BASES = {
-            "Ocean", "Open Ocean"
+            "Ocean", "Open Ocean", "Cold Sea", "Grey Sea", "Deepwater", "Outer Sea",
+            "Rolling Ocean", "Kelp Sea", "Wide Sea", "Storm Sea"
     };
 
     private static final String[] OCEAN_TROPICAL_BASES = {
-            "Warm Ocean", "Tropical Sea"
+            "Warm Ocean", "Tropical Sea", "Coral Sea", "Lagoon Sea", "Reefwater",
+            "Bluewater", "Clear Sea", "Pearl Sea", "Atoll Waters", "Sunlit Sea"
     };
 
     private static final String[] OCEAN_FROZEN_BASES = {
-            "Frozen Ocean", "Icy Sea"
+            "Frozen Ocean", "Icy Sea", "Pack Ice", "Ice Floes", "Glacial Sea",
+            "Frostwater", "Polar Sea", "Rime Ocean", "Coldwater", "White Sea"
     };
 
     private static final String[] RIVER_BASES = {
-            "River", "Slow River"
+            "River", "Slow River", "Brook", "Creek", "Stream", "Wide River",
+            "Winding River", "Stony River", "Reed River", "Clearwater"
     };
 
     private static final String[] LAKE_BASES = {
-            "Lake", "Inland Lake"
+            "Lake", "Inland Lake", "Mirror Lake", "Reed Lake", "Deep Lake",
+            "Highland Lake", "Stillwater", "Blue Lake", "Mere", "Pool"
     };
 
     // Caves
     private static final String[] LUSH_CAVES_BASES = {
-            "Lush Caves", "Overgrown Caves"
+            "Lush Caves", "Overgrown Caves", "Root Caves", "Moss Caves", "Glowroot Caves",
+            "Fern Caverns", "Dripping Gardens", "Undergrove", "Verdant Caverns"
     };
 
     private static final String[] DRIPSTONE_CAVES_BASES = {
-            "Dripstone Caves", "Stony Caverns"
+            "Dripstone Caves", "Stony Caverns", "Stalactite Caverns", "Limestone Caves",
+            "Needle Caves", "Echoing Caves", "Wetstone Caverns", "Pillar Caverns"
     };
 
     private static final String[] CRYSTAL_CAVES_BASES = {
-            "Crystal Caves", "Geode Caverns"
+            "Crystal Caves", "Geode Caverns", "Amethyst Caves", "Prism Caverns",
+            "Glass Caverns", "Gem Caves", "Glittering Grottoes", "Facet Caves"
     };
 
     private static final String[] DEEP_DARK_BASES = {
-            "Deep Dark"
+            "Deep Dark", "Ancient Depths", "Sculk Hollows", "Silent Depths", "Dark Hollows",
+            "Buried Silence", "Echo Depths", "Blackstone Deeps"
     };
 
     // Specials
     private static final String[] MUSHROOM_FIELDS_BASES = {
-            "Mushroom Fields", "Mushroom Island"
+            "Mushroom Fields", "Mushroom Island", "Mycelium Fields", "Toadstool Fields",
+            "Fungal Plains", "Spore Fields", "Mushroom Meadow", "Caplands", "Shroomwilds"
     };
 
     // Fantasy-ish
     private static final String[] GLOWING_FOREST_BASES = {
-            "Glowing Forest", "Luminous Grove"
+            "Glowing Forest", "Luminous Grove", "Lantern Woods", "Glimmerwood",
+            "Moonlit Grove", "Starleaf Forest", "Glowbloom Woods", "Radiant Thicket"
     };
 
     private static final String[] SHADOW_FEN_BASES = {
-            "Shadow Fen", "Dark Fen"
+            "Shadow Fen", "Dark Fen", "Dusk Fen", "Moth Fen", "Moonless Fen",
+            "Still Fen", "Grey Fen", "Whisper Fen", "Night Marsh"
     };
 
     private static final String[] FUNGAL_FOREST_BASES = {
-            "Fungal Forest", "Giant Mushroom Forest"
+            "Fungal Forest", "Giant Mushroom Forest", "Mushroom Woods", "Sporewood",
+            "Mycelium Forest", "Cap Forest", "Toadstool Grove", "Fungus Thicket"
     };
 
     private static final String[] GEODE_GARDEN_BASES = {
-            "Geode Garden", "Crystal Garden"
+            "Geode Garden", "Crystal Garden", "Amethyst Garden", "Prism Garden",
+            "Quartz Garden", "Facet Grove", "Gem Bloom", "Glass Garden"
     };
 
     // Sky / void / end-ish
     private static final String[] SKY_LUSH_BASES = {
-            "Skylands", "Floating Isles"
+            "Skylands", "Floating Isles", "Cloud Meadows", "Aerial Gardens", "High Isles",
+            "Drifting Woods", "Skygrove", "Wind Isles", "Upper Wilds"
     };
 
     private static final String[] SKY_BARREN_BASES = {
-            "Barren Skylands", "Shattered Isles"
+            "Barren Skylands", "Shattered Isles", "Empty Aeries", "Broken Skylands",
+            "Windscoured Isles", "Lonely Heights", "High Wastes", "Cloud Barrens"
     };
 
     private static final String[] SKY_STONY_BASES = {
-            "Stony Skylands", "Rocky Isles"
+            "Stony Skylands", "Rocky Isles", "Floating Crags", "Sky Ridges",
+            "Stone Aeries", "Cloudstone Isles", "High Spires", "Windcut Isles"
     };
 
     private static final String[] VOID_MEADOW_BASES = {
-            "Void Meadows", "Quiet Isles"
+            "Void Meadows", "Quiet Isles", "Silent Meadows", "Hollow Isles",
+            "Starless Fields", "Empty Greens", "Null Meadows", "Still Isles"
     };
 
     private static final String[] END_ISLANDS_BASES = {
-            "End Islands", "Outer Islands"
+            "End Islands", "Outer Islands", "Chorus Isles", "Obsidian Isles",
+            "Far Islands", "Ender Drifts", "Remote Isles", "Outer Rim"
     };
 
     // Infernal
     private static final String[] INFERNAL_WASTES_BASES = {
-            "Wastes", "Ashen Wastes"
+            "Wastes", "Ashen Wastes", "Cinder Wastes", "Burning Barrens", "Scorched Flats",
+            "Smoke Wastes", "Charlands", "Infernal Barrens", "Ember Wastes"
     };
 
     private static final String[] INFERNAL_BASALT_BASES = {
-            "Basalt Fields", "Basalt Depths"
+            "Basalt Fields", "Basalt Depths", "Blackstone Fields", "Column Fields",
+            "Basalt Maze", "Lava Columns", "Cinder Columns", "Foundry Flats"
     };
 
     private static final String[] INFERNAL_BRIMSTONE_BASES = {
-            "Brimstone Flats", "Brimstone Barrens"
+            "Brimstone Flats", "Brimstone Barrens", "Sulfur Pits", "Fume Flats",
+            "Caustic Wastes", "Yellow Barrens", "Smoke Flats", "Bitter Flats"
     };
 
     private static final String[] VARIANT_SUFFIXES = {
-            "Hills", "Plateau", "Slopes", "Lowlands", "Highlands"
+            "Hills", "Plateau", "Slopes", "Lowlands", "Highlands", "Bluffs", "Basin",
+            "Reach", "Ridge", "Valley", "Uplands", "Hollows", "Flats", "Terraces",
+            "Fold", "Marches", "Wilds", "Edge", "Rise", "Shelf", "Crown", "Fields"
     };
 
     /**
@@ -274,14 +330,14 @@ public final class SeedNameGenerator {
             case TEMPERATE_FOREST       -> pick(r, TEMPERATE_FOREST_BASES);
             case BOREAL_FOREST          -> pick(r, BOREAL_FOREST_BASES);
             case TROPICAL_RAIN_FOREST   -> pick(r, TROPICAL_FOREST_BASES);
-            case MEDITERRANEAN_FOREST   -> "Forest";
+            case MEDITERRANEAN_FOREST   -> pick(r, MEDITERRANEAN_FOREST_BASES);
             case AUTUMN_FOREST          -> pick(r, AUTUMN_FOREST_BASES);
             case BLOSSOM_FOREST         -> pick(r, BLOSSOM_FOREST_BASES);
 
             // Plains / grass
             case PLAINS                 -> pick(r, PLAINS_BASES);
             case MEADOW                 -> pick(r, MEADOW_BASES);
-            case PRAIRIE                -> "Prairie";
+            case PRAIRIE                -> pick(r, PRAIRIE_BASES);
             case SAVANNA                -> pick(r, SAVANNA_BASES);
             case STEPPE                 -> pick(r, STEPPE_BASES);
 
@@ -295,12 +351,12 @@ public final class SeedNameGenerator {
             // Deserts
             case DESERT_SANDY           -> pick(r, DESERT_SANDY_BASES);
             case DESERT_ROCKY           -> pick(r, DESERT_ROCKY_BASES);
-            case SEMI_ARID_GRASSLAND    -> "Semi-Arid Grassland";
+            case SEMI_ARID_GRASSLAND    -> pick(r, SEMI_ARID_GRASSLAND_BASES);
             case SALT_FLATS             -> pick(r, SALT_FLATS_BASES);
 
             // Mountains / tundra
             case ALPINE_MOUNTAIN        -> pick(r, MOUNTAIN_BASES);
-            case HIGHLANDS              -> "Highlands";
+            case HIGHLANDS              -> pick(r, HIGHLANDS_BASES);
             case STONY_PEAKS            -> pick(r, STONY_PEAKS_BASES);
             case TUNDRA                 -> pick(r, TUNDRA_BASES);
             case VOLCANIC_MOUNTAIN      -> pick(r, VOLCANIC_MOUNTAIN_BASES);
@@ -357,7 +413,8 @@ public final class SeedNameGenerator {
             kind == BiomeKind.SKY_ISLANDS_STONY ||
             kind == BiomeKind.END_ISLANDS) {
 
-            String[] sky = {"Windswept", "High", "Shattered", "Floating"};
+            String[] sky = {"Windswept", "High", "Shattered", "Floating", "Cloudborne", "Drifting",
+                    "Sunlit", "Open", "Aerial", "Stormhung", "Windcut", "Starward"};
             return r.nextFloat() < 0.75f ? pick(r, sky) : "";
         }
 
@@ -366,7 +423,8 @@ public final class SeedNameGenerator {
             kind == BiomeKind.INFERNAL_BASALT ||
             kind == BiomeKind.INFERNAL_BRIMSTONE) {
 
-            String[] infernal = {"Scorched", "Ashen", "Basalt"};
+            String[] infernal = {"Scorched", "Ashen", "Basalt", "Cindered", "Blazing", "Charred",
+                    "Sulfurous", "Smoky", "Emberlit", "Furnace"};
             return pick(r, infernal);
         }
 
@@ -376,7 +434,8 @@ public final class SeedNameGenerator {
             kind == BiomeKind.CAVERN_CRYSTAL ||
             kind == BiomeKind.DEEP_DARK) {
 
-            String[] cave = {"Deep", "Dark"};
+            String[] cave = {"Deep", "Dark", "Buried", "Hollow", "Echoing", "Subterranean",
+                    "Rooted", "Gloomy", "Stonebound", "Under"};
             return r.nextFloat() < 0.7f ? pick(r, cave) : "";
         }
 
@@ -386,27 +445,29 @@ public final class SeedNameGenerator {
             kind == BiomeKind.FUNGAL_FOREST ||
             kind == BiomeKind.GEODE_GARDEN) {
 
-            String[] magic = {"Misty", "Twilit", "Shaded", "Glowing"};
+            String[] magic = {"Misty", "Twilit", "Shaded", "Glowing", "Dreaming", "Luminous",
+                    "Moonlit", "Whispering", "Strange", "Glimmering"};
             return r.nextFloat() < 0.6f ? pick(r, magic) : "";
         }
 
         // Generic climate bands (vanilla-ish)
 
         if (temp <= 0.15f) {
-            String[] cold = {"Snowy", "Frozen"};
+            String[] cold = {"Snowy", "Frozen", "Rimebound", "Icy", "Frosted", "Wintry",
+                    "Snowbound", "Glacial"};
             return pick(r, cold);
         } else if (temp <= 0.3f) {
-            String[] cool = {"Cold", "Cool"};
+            String[] cool = {"Cold", "Cool", "Misty", "Northern", "Pale", "Chill", "Brisk", "Grey"};
             return r.nextFloat() < 0.8f ? pick(r, cool) : "";
         } else if (temp >= 1.0f) {
-            String[] hot = {"Hot", "Arid"};
+            String[] hot = {"Hot", "Arid", "Sunbaked", "Parched", "Dry", "Burning", "Hazy", "Searing"};
             return r.nextFloat() < 0.9f ? pick(r, hot) : "";
         } else if (humidity >= 0.8f) {
-            String[] wet = {"Lush", "Humid"};
+            String[] wet = {"Lush", "Humid", "Rainy", "Sodden", "Misty", "Damp", "Verdant", "Mossy"};
             return r.nextFloat() < 0.7f ? pick(r, wet) : "";
         }
 
-        String[] mild = {"Mild", "Temperate"};
+        String[] mild = {"Mild", "Temperate", "Gentle", "Soft", "Green", "Calm", "Fair", "Quiet"};
         return r.nextFloat() < 0.3f ? pick(r, mild) : "";
     }
 
@@ -424,29 +485,69 @@ public final class SeedNameGenerator {
 
     private static final String[] DIM_ANCIENT_PREFIXES = {
             "Ael", "Ar", "Ash", "Cal", "Cor", "Dun", "Eld", "Fay", "Hal", "Ith",
-            "Kar", "Lor", "Mor", "Nim", "Or", "Qir", "Ral", "Sol", "Tham", "Vael"
+            "Kar", "Lor", "Mor", "Nim", "Or", "Qir", "Ral", "Sol", "Tham", "Vael",
+            "Aer", "Aun", "Bel", "Caer", "Dal", "Eir", "El", "Fen", "Gor", "Ior",
+            "Kael", "Lun", "Maer", "Nael", "Oryn", "Pyr", "Quen", "Ryn", "Sael", "Tor",
+            "Ul", "Vyr", "Wyn", "Yl", "Zan"
     };
 
     private static final String[] DIM_ANCIENT_SUFFIXES = {
             "ador", "ara", "ath", "avar", "drim", "dros", "ea", "eth", "heim", "ion",
-            "mere", "mor", "ora", "os", "ovar", "ryn", "thar", "um", "uun", "vale"
+            "mere", "mor", "ora", "os", "ovar", "ryn", "thar", "um", "uun", "vale",
+            "ael", "anor", "aris", "dell", "dor", "dun", "fall", "gard", "hollow",
+            "isle", "lyn", "mar", "mir", "neth", "orim", "reach", "seth", "thorn",
+            "tir", "vane", "ward", "wyn"
     };
 
     private static final String[] DIM_OLD_STYLE_PREFIXES = {
             "ab", "ad", "ambi", "ante", "circum", "co", "com", "con", "contra", "de", "den", "dis", "di", "ex", "extra",
             "in", "en", "infra", "inter", "intra", "juxta", "me", "ne", "non", "ob", "ox", "per", "post", "prae", "preter",
             "pro", "quasi", "ques", "re", "red", "retro", "se", "sed", "sen", "sin", "sod", "sub", "subter", "super", "supra",
-            "tran", "trans", "ult", "ultra", "out", "outr"
+            "tran", "trans", "ult", "ultra", "out", "outr", "aero", "ana", "apo", "astro", "bene", "dia", "ecto",
+            "endo", "epi", "exo", "hemi", "holo", "iso", "meta", "neo", "para", "peri", "proto", "semi", "tele"
     };
 
     private static final String[] DIM_OLD_STYLE_MIDDLES = {
             "al", "am", "an", "be", "bor", "cal", "co", "de", "duo", "eth", "en", "for", "gal", "in", "kary",
             "li", "lo", "la", "mi", "ma", "mun", "nat", "net", "nor", "nit", "or", "om", "per", "rhen", "rho", "ri",
-            "sic", "sit", "tan", "tor", "tri", "vi", "w", "x", "z"
+            "sic", "sit", "tan", "tor", "tri", "vi", "w", "x", "z", "ael", "bar", "bel", "cer", "del", "dor",
+            "far", "fen", "hal", "hel", "ior", "len", "lum", "mir", "mor", "nyx", "pol", "quor", "sar", "thal", "var"
     };
 
     private static final String[] DIM_NUMBER_WORDS = {
-            "Seven", "Nine", "Thirteen", "Forty", "Hundred", "First", "Last", "Twin", "Broken", "Hidden"
+            "Seven", "Nine", "Thirteen", "Forty", "Hundred", "First", "Last", "Twin", "Broken", "Hidden",
+            "Three", "Five", "Eleven", "Seventeen", "Thirty", "Seventy", "Elder", "Final", "Forgotten",
+            "Lost", "Middle", "Second", "Secret", "Sleeping", "Third"
+    };
+
+    private static final String[] DIM_COMMON_PROPER_FRAGMENTS = {
+            "Amber", "Ash", "Bell", "Briar", "Cairn", "Dawn", "Deep", "Elder", "Fallow", "Glass",
+            "Hearth", "Lantern", "Moss", "Moon", "Pale", "Rain", "Root", "Silver", "Star", "Stone",
+            "Thorn", "Veil", "Wind", "Winter"
+    };
+
+    private static final String[] DIM_COMMON_EPITHETS = {
+            "Ancient", "Bright", "Broken", "Dreaming", "Echoing", "Elder", "Far", "Forgotten",
+            "Hidden", "Hollow", "Last", "Lost", "Moonlit", "Old", "Rainworn", "Rootbound",
+            "Secret", "Silent", "Sleeping", "Stormbound", "Twilit", "Veiled", "Wild", "Windworn"
+    };
+
+    private static final String[] DIM_COMMON_PLACES = {
+            "Basin", "Border", "Crown", "Dales", "Dominion", "Edge", "Fold", "Frontier", "Gate",
+            "Hearth", "Hollows", "Marches", "Reach", "Ridges", "Rise", "Road", "Shelf", "Spine",
+            "Terrace", "Vale", "Vault", "Ward", "Wilds", "Wold"
+    };
+
+    private static final String[] DIM_COMMON_RELICS = {
+            "Anchor", "Bell", "Bridge", "Cairn", "Compass", "Crown", "Door", "Flame", "Gate",
+            "Heart", "Horn", "Key", "Lantern", "Mask", "Mirror", "Needle", "Pillar", "Reliquary",
+            "Road", "Root", "Seal", "Spire", "Stone", "Throne"
+    };
+
+    private static final String[] DIM_COMMON_TITLE_NOUNS = {
+            "Beyond", "Country", "Domain", "Dream", "Expanse", "Frontier", "Gardens", "Kingdom",
+            "Lands", "Lowlands", "Marches", "Province", "Realm", "Reach", "Refuge", "Rise",
+            "Territory", "Threshold", "Vale", "Wilds", "World", "Wreath"
     };
 
     private static final DimensionLexicon OVERWORLD_LEXICON = new DimensionLexicon(
@@ -654,17 +755,41 @@ public final class SeedNameGenerator {
 
     private static String buildDimensionName(Random r, DimensionLexicon lexicon, float avgTemp) {
         return switch (r.nextInt(10)) {
-            case 0 -> "The " + pick(r, lexicon.epithets()) + " " + pick(r, lexicon.titleNouns());
-            case 1 -> placeName(r, lexicon) + " " + pick(r, lexicon.places());
-            case 2 -> pick(r, DIM_NUMBER_WORDS) + " " + pick(r, lexicon.relics());
-            case 3 -> pick(r, lexicon.places()) + " of the " + pick(r, lexicon.epithets()) + " " + pick(r, lexicon.relics());
-            case 4 -> pick(r, lexicon.properFragments()) + pick(r, lexicon.places());
+            case 0 -> "The " + epithet(r, lexicon) + " " + titleNoun(r, lexicon);
+            case 1 -> placeName(r, lexicon) + " " + place(r, lexicon);
+            case 2 -> pick(r, DIM_NUMBER_WORDS) + " " + relic(r, lexicon);
+            case 3 -> place(r, lexicon) + " of the " + epithet(r, lexicon) + " " + relic(r, lexicon);
+            case 4 -> properFragment(r, lexicon) + place(r, lexicon);
             case 5 -> placeName(r, lexicon);
-            case 6 -> pick(r, lexicon.epithets()) + " " + pick(r, lexicon.places());
-            case 7 -> pick(r, lexicon.relics()) + " of " + placeName(r, lexicon);
-            case 8 -> pick(r, lexicon.titleNouns()) + " Beyond the " + pick(r, lexicon.relics());
-            default -> climateDescriptor(avgTemp, r) + " " + pick(r, lexicon.titleNouns());
+            case 6 -> epithet(r, lexicon) + " " + place(r, lexicon);
+            case 7 -> relic(r, lexicon) + " of " + placeName(r, lexicon);
+            case 8 -> titleNoun(r, lexicon) + " Beyond the " + relic(r, lexicon);
+            default -> climateDescriptor(avgTemp, r) + " " + titleNoun(r, lexicon);
         };
+    }
+
+    private static String properFragment(Random r, DimensionLexicon lexicon) {
+        return lexiconPick(r, lexicon.properFragments(), DIM_COMMON_PROPER_FRAGMENTS);
+    }
+
+    private static String epithet(Random r, DimensionLexicon lexicon) {
+        return lexiconPick(r, lexicon.epithets(), DIM_COMMON_EPITHETS);
+    }
+
+    private static String place(Random r, DimensionLexicon lexicon) {
+        return lexiconPick(r, lexicon.places(), DIM_COMMON_PLACES);
+    }
+
+    private static String relic(Random r, DimensionLexicon lexicon) {
+        return lexiconPick(r, lexicon.relics(), DIM_COMMON_RELICS);
+    }
+
+    private static String titleNoun(Random r, DimensionLexicon lexicon) {
+        return lexiconPick(r, lexicon.titleNouns(), DIM_COMMON_TITLE_NOUNS);
+    }
+
+    private static String lexiconPick(Random r, String[] specific, String[] common) {
+        return r.nextFloat() < 0.8f ? pick(r, specific) : pick(r, common);
     }
 
     private static String placeName(Random r, DimensionLexicon lexicon) {
@@ -711,7 +836,7 @@ public final class SeedNameGenerator {
 
     private static String ancientName(Random r, DimensionLexicon lexicon) {
         if (r.nextFloat() < 0.35f) {
-            return pick(r, lexicon.properFragments()) + pick(r, DIM_ANCIENT_SUFFIXES);
+            return properFragment(r, lexicon) + pick(r, DIM_ANCIENT_SUFFIXES);
         }
         return pick(r, DIM_ANCIENT_PREFIXES) + pick(r, DIM_ANCIENT_SUFFIXES);
     }
@@ -732,17 +857,17 @@ public final class SeedNameGenerator {
 
     private static String climateDescriptor(float avgTemp, Random r) {
         if (avgTemp <= 0.15f) {
-            return pick(r, new String[] {"Frozen", "Rimebound", "Snowblind", "White"});
+            return pick(r, new String[] {"Frozen", "Rimebound", "Snowblind", "White", "Icebound", "Glacial", "Hoarfrost", "Winter"});
         }
         if (avgTemp <= 0.35f) {
-            return pick(r, new String[] {"Cold", "Pale", "Mist-Cooled", "Northern"});
+            return pick(r, new String[] {"Cold", "Pale", "Mist-Cooled", "Northern", "Grey", "Frosted", "Still", "Chill"});
         }
         if (avgTemp >= 1.1f) {
-            return pick(r, new String[] {"Sun-Burned", "Fevered", "Red", "Sweltering"});
+            return pick(r, new String[] {"Sun-Burned", "Fevered", "Red", "Sweltering", "Parched", "Scorched", "Blazing", "Dusty"});
         }
         if (avgTemp >= 0.85f) {
-            return pick(r, new String[] {"Warm", "Golden", "Hazy", "Stormfed"});
+            return pick(r, new String[] {"Warm", "Golden", "Hazy", "Stormfed", "Sunlit", "Balmy", "Thunderous", "Rainwarm"});
         }
-        return pick(r, new String[] {"Mild", "Twilit", "Far", "Ancient"});
+        return pick(r, new String[] {"Mild", "Twilit", "Far", "Ancient", "Green", "Quiet", "Old", "Dreaming"});
     }
 }

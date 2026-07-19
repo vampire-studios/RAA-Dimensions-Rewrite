@@ -39,15 +39,16 @@ record BiomeTheme(
 	}
 
 	Visuals applyVisuals(BiomeKind kind, String sky, String fog, String water, String grass, String foliage, Random random) {
-		float skyStrength = scaleFor(kind, visualStrength * 0.45f);
-		float fogStrength = scaleFor(kind, visualStrength * 0.55f);
-		float waterStrength = scaleFor(kind, visualStrength * (isWaterBiome(kind) ? 0.72f : 0.48f));
+		float skyStrength = scaleFor(kind, visualStrength * 0.78f);
+		float fogStrength = scaleFor(kind, visualStrength * 0.68f);
+		float waterStrength = scaleFor(kind, visualStrength * (isWaterBiome(kind) ? 0.82f : 0.58f));
 		float plantStrength = scaleFor(kind, visualStrength * (isBarrenBiome(kind) ? 0.35f : 0.78f));
+		String waterVisual = normalizeWater(kind, blend(water, palette.water(), vary(waterStrength, random)));
 
 		return new Visuals(
 				blend(sky, palette.sky(), vary(skyStrength, random)),
 				blend(fog, palette.fog(), vary(fogStrength, random)),
-				blend(water, palette.water(), vary(waterStrength, random)),
+				waterVisual,
 				blend(grass, palette.grass(), vary(plantStrength, random)),
 				blend(foliage, palette.foliage(), vary(plantStrength, random))
 		);
@@ -77,7 +78,27 @@ record BiomeTheme(
 	}
 
 	private static float vary(float strength, Random random) {
-		return clamp01(strength + (random.nextFloat() - 0.5f) * 0.12f);
+		return clamp01(strength + (random.nextFloat() - 0.5f) * 0.05f);
+	}
+
+	private static String normalizeWater(BiomeKind kind, String color) {
+		if (!valid(color) || allowsVeryDarkWater(kind)) return color;
+		int value = Integer.parseInt(color.substring(1), 16);
+		int r = (value >> 16) & 0xFF;
+		int g = (value >> 8) & 0xFF;
+		int b = value & 0xFF;
+		int luminance = Math.round(r * 0.2126f + g * 0.7152f + b * 0.0722f);
+		if (luminance >= 58) return color;
+		return blend(color, "#3f76e4", 0.38f);
+	}
+
+	private static boolean allowsVeryDarkWater(BiomeKind kind) {
+		return kind == BiomeKind.DEEP_DARK
+				|| kind == BiomeKind.VOID_MEADOW
+				|| kind == BiomeKind.END_ISLANDS
+				|| kind == BiomeKind.INFERNAL_WASTES
+				|| kind == BiomeKind.INFERNAL_BASALT
+				|| kind == BiomeKind.INFERNAL_BRIMSTONE;
 	}
 
 	private static String blend(String from, String to, float amount) {

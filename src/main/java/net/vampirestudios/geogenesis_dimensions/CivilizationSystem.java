@@ -33,14 +33,20 @@ public final class CivilizationSystem {
 	private static final String[] CIV_PREFIXES = {
 			"ast", "arc", "av", "aan", "arx", "asc", "brad", "cul", "can", "cor", "cas", "dr", "dor", "gar", "eil",
 			"fin", "for", "inver", "frost", "hard", "drom", "dom", "dun", "orm", "fal", "rang", "lang", "magna",
-			"kal", "kald", "jald", "myndyn", "pen", "nor"
+			"kal", "kald", "jald", "myndyn", "pen", "nor", "ael", "aer", "alba", "am", "an", "bar", "bel",
+			"bryn", "caer", "dal", "eber", "el", "fen", "hal", "har", "il", "isk", "jor", "kaer", "kel",
+			"lin", "marn", "mer", "nal", "or", "os", "quin", "ral", "ren", "sarn", "sel", "tor", "ul",
+			"val", "wyn", "yth", "zan"
 	};
 
 	private static final String[] CIV_SUFFIXES = {
 			"landia", "umbria", "land", "bury", "bex", "bal", "carden", "caster", "combe", "cul", "dale", "din",
 			"dol", "field", "gard", "fell", "ham", "em", "howe", "lyng", "edra", "nor", "stead", "strath", "rigg",
 			"tun", "ton", "weald", "wold", "wick", "worth", "warth", "werth", "egar", "ster", "pol", "erro",
-			"ruan", "ance", "em", "which", "bourne", "bern", "barne", "ardine", "keth", "eld", "way"
+			"ruan", "ance", "em", "which", "bourne", "bern", "barne", "ardine", "keth", "eld", "way",
+			"acre", "ara", "avar", "bridge", "brook", "burg", "cliff", "crown", "dell", "dor", "drim",
+			"fall", "fold", "gate", "garth", "grove", "haven", "hold", "holm", "hurst", "keep", "mere",
+			"moor", "reach", "ryn", "shade", "shire", "spire", "thal", "thar", "vale", "vard", "watch"
 	};
 
 	private CivilizationSystem() {}
@@ -239,7 +245,7 @@ public final class CivilizationSystem {
 		List<Civilization> civilizations = new ArrayList<>();
 		Set<ProtoDimension> usedHomes = new HashSet<>();
 		Set<String> usedNames = new HashSet<>();
-		int attempts = Math.min(15, Math.max(1, dimensions.size()));
+		int attempts = Math.clamp(dimensions.size(), 1, 15);
 
 		for (int i = 0; i < attempts; i++) {
 			ProtoDimension home = dimensions.get(random.nextInt(dimensions.size()));
@@ -292,10 +298,8 @@ public final class CivilizationSystem {
 			case NORMAL, PLAINS, ARCHIPELAGO, OCEANIC, MARSHLAND, BASINS -> flags |= LUSH;
 			case INFERNAL -> flags |= MOLTEN | DRY | TECTONIC;
 			case ABYSSAL, STRATA -> flags |= DEAD | TECTONIC;
-			case VOID, CRATERED -> flags |= SPACE_LIKE;
-			case CAVERNS, RIFTS -> flags |= TECTONIC;
-			case SKYLANDS -> flags |= SPACE_LIKE;
-			case MOUNTAINS, HIGHLANDS, SPIRES, CANYONS, PLATEAUS -> flags |= TECTONIC;
+			case VOID, CRATERED, SKYLANDS -> flags |= SPACE_LIKE;
+			case CAVERNS, RIFTS, MOUNTAINS, HIGHLANDS, SPIRES, CANYONS, PLATEAUS -> flags |= TECTONIC;
 			case DUNES -> flags |= DRY;
 			case CHAOTIC -> {
 				if (chance(random, 2)) flags |= LUSH;
@@ -316,7 +320,6 @@ public final class CivilizationSystem {
 			case INFERNAL -> 1.75f;
 			case ABYSSAL, VOID, CRATERED -> 0.35f;
 			case SKYLANDS, MOUNTAINS -> 0.55f;
-			case OCEANIC, MARSHLAND, BASINS -> 0.8f;
 			case CAVERNS, STRATA -> 0.65f;
 			case DUNES, CANYONS -> 1.35f;
 			default -> 0.8f;

@@ -5,7 +5,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.server.packs.PackType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
@@ -18,10 +17,10 @@ import net.vampirestudios.packwright.assets.blockstates.BlockState;
 import net.vampirestudios.packwright.assets.blockstates.Variant;
 import net.vampirestudios.packwright.assets.item.ItemModel;
 import net.vampirestudios.packwright.assets.item.ItemModelDefinition;
+import net.vampirestudios.packwright.assets.lang.Lang;
 import net.vampirestudios.packwright.assets.models.Model;
 import net.vampirestudios.packwright.data.loot.LootTable;
 
-import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -66,7 +65,7 @@ public final class GeogenesisBlocks {
 						.strength(-1.0F)
 						.sound(SoundType.GLASS)
 						.lightLevel(state -> 11)
-						.pushReaction(PushReaction.BLOCK));
+						.pushReaction(PushReaction.IMMOVEABLE));
 
 		RING_SOCKET = regBlockNoItem("ring_socket", RingPortalBlock::new,
 				frameProps().mapColor(MapColor.COLOR_PURPLE).sound(SoundType.STONE));
@@ -106,6 +105,9 @@ public final class GeogenesisBlocks {
 	public static void generateResources(RuntimeResourcePack pack) {
 		generateDataResources(pack);
 		generateClientResources(pack);
+		Lang lang = Lang.lang();
+		addClientLangEntries(lang);
+		writeClientLang(pack, lang);
 	}
 
 	public static void generateDataResources(RuntimeResourcePack pack) {
@@ -120,6 +122,7 @@ public final class GeogenesisBlocks {
 		pack.addLootTable(Identifier.fromNamespaceAndPath(MOD_ID, "blocks/shrine_portal"),
 				LootTable.droppingSurvivesExplosion(Identifier.fromNamespaceAndPath(MOD_ID, "shrine_portal")));
 
+		PortalItems.generateDataResources(pack);
 		ParametricMaterialBlocks.generateResources(pack);
 	}
 
@@ -161,71 +164,64 @@ public final class GeogenesisBlocks {
 		pack.addItemModelInfo(new ItemModelDefinition(ItemModel.model(shrineModel)), Identifier.fromNamespaceAndPath(MOD_ID, "shrine_portal"));
 
 		PortalItems.generateResources(pack);
-		generateLang(pack);
 	}
 
-	private static void generateLang(RuntimeResourcePack pack) {
-		Map<String, String> entries = new LinkedHashMap<>();
+	public static void addClientLangEntries(Lang lang) {
+		lang.itemGroup(Identifier.fromNamespaceAndPath(MOD_ID, "main"), "Geogenesis Dimensions");
 
-		entries.put("itemGroup." + MOD_ID + ".main", "Geogenesis Dimensions");
+		addBlockItemLang(lang, "frame_temperate", "Temperate Dimension Frame");
+		addBlockItemLang(lang, "frame_arid", "Arid Dimension Frame");
+		addBlockItemLang(lang, "frame_tropical", "Tropical Dimension Frame");
+		addBlockItemLang(lang, "frame_frozen", "Frozen Dimension Frame");
+		addBlockItemLang(lang, "frame_swampy", "Swampy Dimension Frame");
+		addBlockItemLang(lang, "frame_sky_end", "Sky Dimension Frame");
+		addBlockItemLang(lang, "frame_infernal", "Infernal Dimension Frame");
+		addBlockItemLang(lang, "ring_socket", "Dimensional Ring Socket");
+		addBlockItemLang(lang, "shrine_portal", "Dimensional Shrine");
 
-		addBlockItemLang(entries, "frame_temperate", "Temperate Dimension Frame");
-		addBlockItemLang(entries, "frame_arid", "Arid Dimension Frame");
-		addBlockItemLang(entries, "frame_tropical", "Tropical Dimension Frame");
-		addBlockItemLang(entries, "frame_frozen", "Frozen Dimension Frame");
-		addBlockItemLang(entries, "frame_swampy", "Swampy Dimension Frame");
-		addBlockItemLang(entries, "frame_sky_end", "Sky Dimension Frame");
-		addBlockItemLang(entries, "frame_infernal", "Infernal Dimension Frame");
-		addBlockItemLang(entries, "ring_socket", "Dimensional Ring Socket");
-		addBlockItemLang(entries, "shrine_portal", "Dimensional Shrine");
+		addBlockItemLang(lang, "material_stone", "Dimensional Stone");
+		addBlockItemLang(lang, "material_stone_wall", "Dimensional Stone Wall");
+		addBlockItemLang(lang, "material_stone_bricks", "Dimensional Stone Bricks");
+		addBlockItemLang(lang, "material_stone_stairs", "Dimensional Stone Brick Stairs");
+		addBlockItemLang(lang, "material_stone_slab", "Dimensional Stone Brick Slab");
+		addBlockItemLang(lang, "material_stone_brick_wall", "Dimensional Stone Brick Wall");
+		addBlockItemLang(lang, "material_polished_stone", "Dimensional Polished Stone");
+		addBlockItemLang(lang, "material_polished_stone_stairs", "Dimensional Polished Stone Stairs");
+		addBlockItemLang(lang, "material_polished_stone_slab", "Dimensional Polished Stone Slab");
+		addBlockItemLang(lang, "material_polished_stone_wall", "Dimensional Polished Stone Wall");
+		addBlockItemLang(lang, "material_chiseled_stone", "Dimensional Chiseled Stone");
+		addBlockItemLang(lang, "material_stone_tiles", "Dimensional Stone Tiles");
+		addBlockItemLang(lang, "material_log", "Dimensional Log");
+		addBlockItemLang(lang, "material_stripped_log", "Stripped Dimensional Log");
+		addBlockItemLang(lang, "material_wood", "Dimensional Wood");
+		addBlockItemLang(lang, "material_stripped_wood", "Stripped Dimensional Wood");
+		addBlockItemLang(lang, "material_planks", "Dimensional Planks");
+		addBlockItemLang(lang, "material_stairs", "Dimensional Stairs");
+		addBlockItemLang(lang, "material_slab", "Dimensional Slab");
+		addBlockItemLang(lang, "material_fence", "Dimensional Fence");
+		addBlockItemLang(lang, "material_fence_gate", "Dimensional Fence Gate");
+		addBlockItemLang(lang, "material_door", "Dimensional Door");
+		addBlockItemLang(lang, "material_trapdoor", "Dimensional Trapdoor");
+		addBlockItemLang(lang, "material_button", "Dimensional Button");
+		addBlockItemLang(lang, "material_pressure_plate", "Dimensional Pressure Plate");
+		addBlockItemLang(lang, "material_leaves", "Dimensional Leaves");
+		addBlockItemLang(lang, "material_sapling", "Dimensional Sapling");
 
-		addBlockItemLang(entries, "material_stone", "Dimensional Stone");
-		addBlockItemLang(entries, "material_stone_wall", "Dimensional Stone Wall");
-		addBlockItemLang(entries, "material_stone_bricks", "Dimensional Stone Bricks");
-		addBlockItemLang(entries, "material_stone_stairs", "Dimensional Stone Brick Stairs");
-		addBlockItemLang(entries, "material_stone_slab", "Dimensional Stone Brick Slab");
-		addBlockItemLang(entries, "material_stone_brick_wall", "Dimensional Stone Brick Wall");
-		addBlockItemLang(entries, "material_polished_stone", "Dimensional Polished Stone");
-		addBlockItemLang(entries, "material_polished_stone_stairs", "Dimensional Polished Stone Stairs");
-		addBlockItemLang(entries, "material_polished_stone_slab", "Dimensional Polished Stone Slab");
-		addBlockItemLang(entries, "material_polished_stone_wall", "Dimensional Polished Stone Wall");
-		addBlockItemLang(entries, "material_chiseled_stone", "Dimensional Chiseled Stone");
-		addBlockItemLang(entries, "material_stone_tiles", "Dimensional Stone Tiles");
-		addBlockItemLang(entries, "material_log", "Dimensional Log");
-		addBlockItemLang(entries, "material_stripped_log", "Stripped Dimensional Log");
-		addBlockItemLang(entries, "material_wood", "Dimensional Wood");
-		addBlockItemLang(entries, "material_stripped_wood", "Stripped Dimensional Wood");
-		addBlockItemLang(entries, "material_planks", "Dimensional Planks");
-		addBlockItemLang(entries, "material_stairs", "Dimensional Stairs");
-		addBlockItemLang(entries, "material_slab", "Dimensional Slab");
-		addBlockItemLang(entries, "material_fence", "Dimensional Fence");
-		addBlockItemLang(entries, "material_fence_gate", "Dimensional Fence Gate");
-		addBlockItemLang(entries, "material_door", "Dimensional Door");
-		addBlockItemLang(entries, "material_trapdoor", "Dimensional Trapdoor");
-		addBlockItemLang(entries, "material_button", "Dimensional Button");
-		addBlockItemLang(entries, "material_pressure_plate", "Dimensional Pressure Plate");
-		addBlockItemLang(entries, "material_leaves", "Dimensional Leaves");
-		addBlockItemLang(entries, "material_sapling", "Dimensional Sapling");
-
-		entries.put("item." + MOD_ID + ".portal_key", "Dimensional Key");
-
-		StringBuilder json = new StringBuilder("{\n");
-		boolean first = true;
-		for (Map.Entry<String, String> entry : entries.entrySet()) {
-			if (!first) json.append(",\n");
-			first = false;
-			json.append("  \"").append(entry.getKey()).append("\": \"").append(entry.getValue()).append("\"");
-		}
-		json.append("\n}\n");
-
-		pack.addResource(PackType.CLIENT_RESOURCES,
-				Identifier.fromNamespaceAndPath(MOD_ID, "lang/en_us.json"),
-				json.toString().getBytes(StandardCharsets.UTF_8));
+		lang.item(Identifier.fromNamespaceAndPath(MOD_ID, "portal_key"), "Dimensional Key");
+		lang.item(Identifier.fromNamespaceAndPath(MOD_ID, "portal_locator"), "Portal Locator");
+		lang.entry("item.geogenesis_dimensions.portal_locator.found", "Nearest dimensional shrine: %s, %s");
+		lang.entry("item.geogenesis_dimensions.portal_locator.not_found", "No dimensional shrine found nearby");
+		lang.entry("item.geogenesis_dimensions.portal_locator.not_overworld", "Dimensional shrines are only tracked in the Overworld");
 	}
 
-	private static void addBlockItemLang(Map<String, String> entries, String id, String name) {
-		entries.put("block." + MOD_ID + "." + id, name);
-		entries.put("item." + MOD_ID + "." + id, name);
+	public static void writeClientLang(RuntimeResourcePack pack, Lang lang) {
+		pack.addLang(Identifier.fromNamespaceAndPath(MOD_ID, "en_us"), lang);
+	}
+
+	private static void addBlockItemLang(Lang lang, String id, String name) {
+		Identifier identifier = Identifier.fromNamespaceAndPath(MOD_ID, id);
+		lang.block(identifier, name);
+		lang.item(identifier, name);
 	}
 
 	private static BlockBehaviour.Properties frameProps() {

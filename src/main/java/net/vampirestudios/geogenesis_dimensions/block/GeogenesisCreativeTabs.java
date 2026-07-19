@@ -36,6 +36,7 @@ public final class GeogenesisCreativeTabs {
 							add(output, GeogenesisBlocks.FRAME_INFERNAL);
 							add(output, GeogenesisBlocks.RING_SOCKET);
 							add(output, GeogenesisBlocks.SHRINE_PORTAL);
+							output.accept(new ItemStack(PortalItems.PORTAL_LOCATOR));
 
 							for (int i = 0; i < portalKeyCount(); i++) {
 								ItemStack key = new ItemStack(PortalItems.PORTAL_KEY);

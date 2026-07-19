@@ -91,7 +91,7 @@ final class MaterialColorProviders {
 		BlockColorRegistry.register((state, level, pos, tintValues) -> {
 			int mat = state.getValue(ParametricMaterialBlocks.MAT);
 			tintValues.add(opaque(MaterialColorTable.woodColor(mat)));
-			tintValues.add(opaque(MaterialColorTable.leavesColor(mat)));
+			tintValues.add(opaque(MaterialColorTable.woodLeavesColor(mat)));
 		}, blocks);
 	}
 

@@ -7,6 +7,7 @@ import net.minecraft.server.packs.repository.PackRepository;
 import net.minecraft.server.packs.repository.ServerPacksSource;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.level.storage.LevelStorageSource;
+import net.minecraft.world.level.validation.DirectoryValidator;
 import net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -43,13 +44,33 @@ public abstract class ServerPacksSourceMixin {
 		}
 	}
 
+	@Inject(method = "createPackRepository(Ljava/nio/file/Path;Lnet/minecraft/world/level/validation/DirectoryValidator;)Lnet/minecraft/server/packs/repository/PackRepository;", at = @At("HEAD"))
+	private static void geogenesis_dimensions$generateForWorldDatapackPath(Path datapackDir, DirectoryValidator validator, CallbackInfoReturnable<PackRepository> cir) {
+		Long seed = geogenesis_dimensions$readPersistedSeed(datapackDir);
+		if (seed != null) {
+			GeogenesisDimensions.generateForWorldSeed(seed);
+		}
+	}
+
 	private static Long geogenesis_dimensions$readPersistedSeed(LevelStorageSource.LevelStorageAccess access) {
+		if (!access.hasWorldData()) return null;
+		return geogenesis_dimensions$readWorldGenSettingsSeed(access.getLevelPath(LevelResource.DATA).resolve("minecraft").resolve("world_gen_settings.dat"));
+	}
+
+	private static Long geogenesis_dimensions$readPersistedSeed(Path datapackDir) {
+		Path worldDir = datapackDir.getParent();
+		if (worldDir == null) {
+			return null;
+		}
+		return geogenesis_dimensions$readWorldGenSettingsSeed(worldDir.resolve("data").resolve("minecraft").resolve("world_gen_settings.dat"));
+	}
+
+	private static Long geogenesis_dimensions$readWorldGenSettingsSeed(Path file) {
 		try {
-			if (!access.hasWorldData()) return null;
-			Path file = access.getLevelPath(LevelResource.DATA).resolve("minecraft").resolve("world_gen_settings.dat");
 			if (!Files.exists(file)) return null;
 			CompoundTag root = NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap());
 			CompoundTag data = root.getCompoundOrEmpty("data");
+			if (!data.contains("seed")) return null;
 			return data.getLongOr("seed", 0L);
 		} catch (IOException e) {
 			return null;

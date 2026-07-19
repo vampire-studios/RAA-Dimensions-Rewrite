@@ -1,8 +1,9 @@
 package net.vampirestudios.geogenesis_dimensions;
 
 import com.google.gson.Gson;
-import com.google.gson.JsonObject;
+import com.google.gson.JsonElement;
 import com.mojang.serialization.JavaOps;
+import com.mojang.serialization.JsonOps;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -11,9 +12,15 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.Level;
 import net.vampirestudios.packwright.api.RuntimeResourcePack;
 import net.vampirestudios.packwright.data.worldgen.AttributeValue;
+import net.vampirestudios.packwright.data.worldgen.BedRule;
 import net.vampirestudios.packwright.data.worldgen.EnvironmentAttributes;
 import net.vampirestudios.packwright.data.worldgen.biome.Biome;
+import net.vampirestudios.packwright.data.worldgen.dimension.Dimension;
 import net.vampirestudios.packwright.data.worldgen.dimension.DimensionType;
+import net.vampirestudios.packwright.data.worldgen.dimension.Parameter;
+import net.vampirestudios.packwright.data.worldgen.dimension.Parameters;
+import net.vampirestudios.packwright.data.worldgen.dimension.biomeSources.MultiNoise;
+import net.vampirestudios.packwright.assets.lang.Lang;
 
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -34,7 +41,38 @@ public final class SeededWorldgenBuilder {
 	private static final Gson GSON = new Gson();
 
 	private record GeneratedBiome(Biome biome, String skyColor, String fogColor, String waterColor,
-								  String grassColor, String dryFoliageColor) {}
+								  String grassColor, String dryFoliageColor, boolean replacesVanillaTrees) {}
+
+	private static final Set<String> CUSTOM_TREE_REPLACED_VANILLA_FEATURES = Set.of(
+			"minecraft:acacia",
+			"minecraft:acacia_checked",
+			"minecraft:dark_forest_vegetation",
+			"minecraft:jungle_bush",
+			"minecraft:pine_on_snow",
+			"minecraft:spruce_on_snow",
+			"minecraft:trees_flower_forest",
+			"minecraft:trees_jungle",
+			"minecraft:trees_meadow",
+			"minecraft:trees_plains",
+			"minecraft:trees_savanna",
+			"minecraft:trees_snowy",
+			"minecraft:trees_sparse_jungle",
+			"minecraft:trees_swamp",
+			"minecraft:trees_taiga",
+			"minecraft:trees_windswept_savanna"
+	);
+	private static final int MAX_NAME_REROLLS = 128;
+	private static final String[] NAME_QUALIFIERS = {
+			"Upper", "Lower", "Inner", "Outer", "Hidden", "Old", "New", "Far",
+			"Deep", "High", "Wild", "Quiet", "Bright", "Distant", "Forgotten", "Hollow",
+			"Ancient", "Broken", "Central", "Dawn", "Dim", "Dusky", "Eastern", "Fallen",
+			"First", "Gilded", "Lone", "Lost", "Low", "Middle", "Mist", "Moonlit",
+			"Northern", "Pale", "Prime", "Rooted", "Second", "Silent", "Southern", "Star",
+			"Still", "Storm", "Sunken", "Twilight", "Veiled", "Western", "Windward", "Young"
+	};
+
+	private record NamedId(String name, Identifier id) {
+	}
 
 	/**
 	 * Build one dimension and optionally apply the civilization simulation history
@@ -45,13 +83,20 @@ public final class SeededWorldgenBuilder {
 	 * not read back from a resource-pack file.
 	 */
 	public static ResourceKey<Level> buildForSeed(RuntimeResourcePack rrp, long seed, TerrainProfile profile,
-			CivilizationSystem.History civilizationHistory, Map<Identifier, com.google.gson.JsonElement> pendingDimensions) {
-		return buildForSeed(rrp, rrp, seed, profile, civilizationHistory, pendingDimensions);
+			CivilizationSystem.History civilizationHistory, Map<Identifier, JsonElement> pendingDimensions) {
+		return buildForSeed(rrp, rrp, seed, profile, civilizationHistory, pendingDimensions, Lang.lang());
 	}
 
 	public static ResourceKey<Level> buildForSeed(RuntimeResourcePack dataPack, RuntimeResourcePack assetPack, long seed, TerrainProfile profile,
-			CivilizationSystem.History civilizationHistory, Map<Identifier, com.google.gson.JsonElement> pendingDimensions) {
+			CivilizationSystem.History civilizationHistory, Map<Identifier, JsonElement> pendingDimensions) {
+		return buildForSeed(dataPack, assetPack, seed, profile, civilizationHistory, pendingDimensions, Lang.lang());
+	}
+
+	public static ResourceKey<Level> buildForSeed(RuntimeResourcePack dataPack, RuntimeResourcePack assetPack, long seed, TerrainProfile profile,
+			CivilizationSystem.History civilizationHistory, Map<Identifier, JsonElement> pendingDimensions,
+			Lang clientLangEntries) {
 		Random r = new Random(seed);
+		GeogenesisDimensionsConfig config = GeogenesisDimensionsConfig.active();
 
 		// 0) This dimension's own material colors/indices, purely
 		// from this dimension's own seed - see MaterialAllocator for the cursor/baking).
@@ -59,14 +104,16 @@ public final class SeededWorldgenBuilder {
 				net.vampirestudios.geogenesis_dimensions.material.MaterialAllocator.allocate(assetPack, dataPack, r);
 		BiomeTheme biomeTheme = BiomeThemeCatalog.themeFor(profile, r);
 
-		// Short hash so IDs are seed-flavoured but not insane
-		String hash = SeedNameGenerator.shortHash(seed);
+		// Internal feature suffix. Player-facing dimension ids are name-based below.
+		String featureSuffix = "dimension_" + pendingDimensions.size();
 
 		// 0b) This dimension's own custom-designed trees, using its own wood/leaves colors.
-		Identifier[] treeFeatureIds = DimensionFeatures.registerTrees(dataPack, hash, materials);
+		Identifier[] treeFeatureIds = DimensionFeatures.registerTrees(dataPack, featureSuffix, materials);
+		GeogenesisDimensionsConfig.TreeSettings treeSettings = config.treeSettings();
+		GeogenesisDimensionsConfig.StructureSettings structureSettings = config.structureSettings();
+		GeogenesisDimensionsConfig.VisualSettings visualSettings = config.visualSettings();
 
 		// 2) How many biomes this dimension actually gets
-		GeogenesisDimensionsConfig config = GeogenesisDimensionsConfig.active();
 		int biomeCount = config.biomeCountMin() >= config.biomeCountMax()
 				? config.biomeCountMin()
 				: config.biomeCountMin() + r.nextInt(config.biomeCountMax() - config.biomeCountMin() + 1);
@@ -76,87 +123,168 @@ public final class SeededWorldgenBuilder {
 		// 4) Generate IDs + display names for each biome
 		Map<Identifier, String> biomeIdToName = new LinkedHashMap<>();
 		Map<Identifier, BiomeKind> biomeIdToKind = new LinkedHashMap<>();
+		boolean hasSurfaceBiome = false;
 
 		for (int i = 0; i < biomeCount; i++) {
 			// Allow duplicates: same BiomeKind can be reused for multiple biomes,
 			// but the selected dimension theme controls core/accent weighting.
 			BiomeKind kind = biomeTheme.pickBiome(r, i);
+			hasSurfaceBiome |= !isUndergroundBiome(kind);
 
 			float t = baseTemperature(kind);
 			float h = baseHumidity(kind);
 			totalTemp += t;
 
-			String biomeName = SeedNameGenerator.biomeName(r, kind, t, h, true);
-			String biomePath = slugify(biomeName);
-			Identifier biomeId = Identifier.fromNamespaceAndPath(MOD_ID, biomePath);
+			NamedId biomeName = uniqueBiomeName(r, kind, t, h, biomeIdToName);
 
-			// Avoid ID collisions if name generator repeats
-			int suffix = 1;
-			while (biomeIdToName.containsKey(biomeId)) {
-				String altPath = biomePath + "_" + suffix++;
-				biomeId = Identifier.fromNamespaceAndPath(MOD_ID, altPath);
-			}
-
-			biomeIdToName.put(biomeId, biomeName);
-			biomeIdToKind.put(biomeId, kind);
+			biomeIdToName.put(biomeName.id(), biomeName.name());
+			biomeIdToKind.put(biomeName.id(), kind);
 			// NOTE: Random is now passed in so the same kind can look different per biome
-			Identifier treeFeatureId = treeFeatureIds.length == 0 || !supportsCustomTrees(kind)
-					? null
-					: treeFeatureIds[i % treeFeatureIds.length];
-			addBiome(dataPack, biomeId, generateBiomeJson(kind, t, h, r, treeFeatureId, biomeTheme));
+			Identifier[] customTreeFeatures = treeFeatureIds.length == 0 || !treeSettings.customTreesEnabled() || !supportsCustomTrees(kind)
+					? new Identifier[0]
+					: treeFeatureIds;
+			addBiome(dataPack, biomeName.id(), generateBiomeJson(
+					kind,
+					t,
+					h,
+					r,
+					customTreeFeatures,
+					biomeTheme,
+					visualSettings,
+					treeSettings.replaceVanillaTrees()
+			));
+		}
+
+		if (!hasSurfaceBiome) {
+			BiomeKind kind = fallbackSurfaceBiome(profile);
+			float t = baseTemperature(kind);
+			float h = baseHumidity(kind);
+			totalTemp += t;
+			biomeCount++;
+
+			NamedId biomeName = uniqueBiomeName(r, kind, t, h, biomeIdToName);
+			biomeIdToName.put(biomeName.id(), biomeName.name());
+			biomeIdToKind.put(biomeName.id(), kind);
+			Identifier[] customTreeFeatures = treeFeatureIds.length == 0 || !treeSettings.customTreesEnabled() || !supportsCustomTrees(kind)
+					? new Identifier[0]
+					: treeFeatureIds;
+			addBiome(dataPack, biomeName.id(), generateBiomeJson(
+					kind,
+					t,
+					h,
+					r,
+					customTreeFeatures,
+					biomeTheme,
+					visualSettings,
+					treeSettings.replaceVanillaTrees()
+			));
 		}
 
 		float avgTemp = totalTemp / biomeCount;
 
-		String dimensionName = SeedNameGenerator.dimensionName(r, profile, biomeTheme, avgTemp);
-
-		// e.g. "Shattered Sky Expanse" -> "shattered_sky_basin_3bvpqj"
-		String dimensionPath     = nameToId(dimensionName, hash);
+		NamedId dimensionName = uniqueDimensionName(r, profile, biomeTheme, avgTemp, pendingDimensions);
+		String dimensionPath = dimensionName.id().getPath();
 		String dimensionTypePath = dimensionPath + "_type";
 
 		Identifier dimensionTypeId = Identifier.fromNamespaceAndPath(MOD_ID, dimensionTypePath);
-		Identifier dimensionId     = Identifier.fromNamespaceAndPath(MOD_ID, dimensionPath);
+		Identifier dimensionId = dimensionName.id();
 
 		// 5) Dimension type
-		dataPack.addDimensionType(dimensionTypeId, generateDimensionTypeJson());
+		dataPack.addDimensionType(dimensionTypeId, generateDimensionTypeJson(profile, biomeTheme, avgTemp, seed));
 
 		// 5b) This dimension's own per-biome surface rules: living biomes keep a
 		// dirt-like top for trees, while rocky/fantasy profiles expose custom stone,
 		// sand, mud, clay, netherrack, end stone, etc. instead of the overworld grass blanket.
-		String noiseSettingsRef = SurfaceRuleGenerator.registerNoiseSettings(dataPack, dimensionPath, profile, biomeIdToName, biomeIdToKind, materials, r);
+		Identifier noiseSettingsRef = SurfaceRuleGenerator.registerNoiseSettings(dataPack, dimensionPath, profile, biomeIdToName, biomeIdToKind, materials, r);
 
 		// 6) Dimension itself (multi-noise with our generated biomes) - registered directly
 		// into the LEVEL_STEM registry at DimensionRegistryEvents.LOAD time, not via rrp.
 		pendingDimensions.put(dimensionId, generateDimensionJson(dimensionTypeId, biomeIdToName, biomeIdToKind, noiseSettingsRef));
 
 		// 7) A first-pass structure themed to this dimension's profile/theme.
-		StructureGenerator.addStructureForDimension(dataPack, profile, biomeTheme, dimensionPath, biomeIdToName.keySet(), r, civilizationHistory);
+		if (structureSettings.themedRuinsEnabled()) {
+			StructureGenerator.addStructureForDimension(dataPack, profile, biomeTheme, dimensionPath, biomeIdToName.keySet(), r, civilizationHistory);
+		}
 
 		// 7b) A second, material-driven structure built from this dimension's own stone.
-		MaterialCairnStructure.registerForDimension(dataPack, dimensionPath, biomeIdToName.keySet(), r, materials);
+		if (structureSettings.materialCairnsEnabled()) {
+			MaterialCairnStructure.registerForDimension(dataPack, dimensionPath, biomeIdToName.keySet(), r, materials);
+		}
 
 		// 8) Debuggable history hook for future lore/structure/biome systems.
-		addCivilizationHistoryJson(dataPack, dimensionPath, dimensionName, civilizationHistory);
+		addCivilizationHistoryJson(dataPack, dimensionPath, dimensionName.name(), civilizationHistory);
 
-		// 9) Lang file (if you want it)
-		// addClientJson(
-		//         rrp,
-		//         "lang/en_us",
-		//         generateLangJson(
-		//                 biomeIdToName.entrySet().stream()
-		//                         .collect(Collectors.toMap(
-		//                                 e -> e.getKey().toString(),
-		//                                 Map.Entry::getValue
-		//                         )),
-		//                 dimensionPath,
-		//                 dimensionName
-		//         )
-		// );
+		addClientLangEntries(clientLangEntries, dimensionId, dimensionName.name(), biomeIdToName);
 
 		ResourceKey<Level> dimensionKey = ResourceKey.create(Registries.DIMENSION, dimensionId);
 		net.vampirestudios.geogenesis_dimensions.material.MaterialAllocator.record(dimensionKey, materials);
 		return dimensionKey;
     }
+
+	private static void addClientLangEntries(
+			Lang lang,
+			Identifier dimensionId,
+			String dimensionName,
+			Map<Identifier, String> biomeIdToName
+	) {
+		lang.entry("dimension." + dimensionId.getNamespace() + "." + dimensionId.getPath(), dimensionName);
+		for (Map.Entry<Identifier, String> entry : biomeIdToName.entrySet()) {
+			lang.biome(entry.getKey(), entry.getValue());
+		}
+	}
+
+	private static NamedId uniqueBiomeName(
+			Random random,
+			BiomeKind kind,
+			float temperature,
+			float humidity,
+			Map<Identifier, String> existing
+	) {
+		String lastName = "Unnamed Biome";
+		for (int attempt = 0; attempt < MAX_NAME_REROLLS; attempt++) {
+			String name = SeedNameGenerator.biomeName(random, kind, temperature, humidity, true);
+			lastName = name;
+			Identifier id = idFromName(name);
+			if (!existing.containsKey(id)) {
+				return new NamedId(name, id);
+			}
+		}
+		return qualifiedName(lastName, existing.keySet());
+	}
+
+	private static NamedId uniqueDimensionName(
+			Random random,
+			TerrainProfile profile,
+			BiomeTheme theme,
+			float avgTemp,
+			Map<Identifier, JsonElement> existing
+	) {
+		String lastName = "Unnamed Dimension";
+		for (int attempt = 0; attempt < MAX_NAME_REROLLS; attempt++) {
+			String name = SeedNameGenerator.dimensionName(random, profile, theme, avgTemp);
+			lastName = name;
+			Identifier id = idFromName(name);
+			if (!existing.containsKey(id)) {
+				return new NamedId(name, id);
+			}
+		}
+		return qualifiedName(lastName, existing.keySet());
+	}
+
+	private static NamedId qualifiedName(String baseName, Collection<Identifier> existing) {
+		for (String qualifier : NAME_QUALIFIERS) {
+			String name = qualifier + " " + baseName;
+			Identifier id = idFromName(name);
+			if (!existing.contains(id)) {
+				return new NamedId(name, id);
+			}
+		}
+		throw new IllegalStateException("Could not generate a unique name for '" + baseName + "'");
+	}
+
+	private static Identifier idFromName(String name) {
+		return Identifier.fromNamespaceAndPath(MOD_ID, slugify(name));
+	}
 
 	private static float baseTemperature(BiomeKind kind) {
 		return switch (kind) {
@@ -272,6 +400,21 @@ public final class SeededWorldgenBuilder {
 		};
 	}
 
+	private static BiomeKind fallbackSurfaceBiome(TerrainProfile profile) {
+		return switch (profile) {
+			case INFERNAL -> BiomeKind.INFERNAL_WASTES;
+			case VOID, CRATERED -> BiomeKind.VOID_MEADOW;
+			case OCEANIC -> BiomeKind.OCEAN_TEMPERATE;
+			case ARCHIPELAGO -> BiomeKind.COAST_BEACH;
+			case MARSHLAND -> BiomeKind.SWAMP;
+			case DUNES, CANYONS -> BiomeKind.DESERT_ROCKY;
+			case MOUNTAINS, HIGHLANDS, SPIRES, PLATEAUS -> BiomeKind.STONY_PEAKS;
+			case SKYLANDS -> BiomeKind.SKY_ISLANDS_STONY;
+			case ABYSSAL -> BiomeKind.OCEAN_FROZEN;
+			default -> BiomeKind.STONY_PEAKS;
+		};
+	}
+
 	private static boolean supportsCustomTrees(BiomeKind kind) {
 		return switch (kind) {
 			case TEMPERATE_FOREST, BOREAL_FOREST, TROPICAL_RAIN_FOREST, MEDITERRANEAN_FOREST, AUTUMN_FOREST,
@@ -290,7 +433,9 @@ public final class SeededWorldgenBuilder {
     // ---------------------------------------------------------------------
 
 	private static GeneratedBiome generateBiomeJson(BiomeKind kind, float temperature, float humidity, Random random,
-													Identifier treeFeatureId, BiomeTheme biomeTheme) {
+													Identifier[] treeFeatureIds, BiomeTheme biomeTheme,
+													GeogenesisDimensionsConfig.VisualSettings visualSettings,
+													boolean replaceVanillaTrees) {
 		// Per-biome palettes + attributes
 		String fogColor;
 		String skyColor;
@@ -1456,18 +1601,24 @@ public final class SeededWorldgenBuilder {
 			}
 		}
 
-		if (treeFeatureId != null) {
+		for (Identifier treeFeatureId : treeFeatureIds) {
 			generation.addFeature(9, treeFeatureId);
 		}
 
 		// -----------------------------------------------------------------
 		// NEW: small color variation per biome instance of the same kind
 		// -----------------------------------------------------------------
-		fogColor        = perturbColor(fogColor,        random, 10);
-		skyColor        = perturbColor(skyColor,        random, 10);
-		waterColor      = perturbColor(waterColor,      random, 8);
-		grassColor      = diversifyPlantColor(perturbColor(grassColor,      random, 8), random, kind);
-		dryFoliageColor = diversifyPlantColor(perturbColor(dryFoliageColor, random, 8), random, kind);
+		if (visualSettings.biomeColorVariationEnabled()) {
+			fogColor        = perturbColor(fogColor,        random, visualSettings.fogColorVariation());
+			skyColor        = perturbColor(skyColor,        random, visualSettings.skyColorVariation());
+			waterColor      = perturbColor(waterColor,      random, visualSettings.waterColorVariation());
+			grassColor      = perturbColor(grassColor,      random, visualSettings.plantColorVariation());
+			dryFoliageColor = perturbColor(dryFoliageColor, random, visualSettings.plantColorVariation());
+			if (visualSettings.plantPaletteDiversityEnabled()) {
+				grassColor      = diversifyPlantColor(grassColor, random, kind);
+				dryFoliageColor = diversifyPlantColor(dryFoliageColor, random, kind);
+			}
+		}
 
 		BiomeTheme.Visuals themedVisuals = biomeTheme.applyVisuals(kind, skyColor, fogColor, waterColor,
 				grassColor, dryFoliageColor, random);
@@ -1497,7 +1648,7 @@ public final class SeededWorldgenBuilder {
 				.generation(generation)
 				.attributes(attribMap)
 				.spawnSettings(spawn);
-		return new GeneratedBiome(biome, skyColor, fogColor, waterColor, grassColor, dryFoliageColor);
+		return new GeneratedBiome(biome, skyColor, fogColor, waterColor, grassColor, dryFoliageColor, replaceVanillaTrees && treeFeatureIds.length > 0);
 	}
 
 	private static void addBiome(RuntimeResourcePack pack, Identifier id, GeneratedBiome generated) {
@@ -1506,19 +1657,39 @@ public final class SeededWorldgenBuilder {
 			Map<String, Object> root = mutableMap(encodedMap);
 			Map<String, Object> effects = mutableMap((Map<?, ?>) root.getOrDefault("effects", Map.of()));
 			effects.put("water_color", hex(generated.waterColor()));
-			effects.put("sky_color", hex(generated.skyColor()));
-			effects.put("fog_color", hex(generated.fogColor()));
-			effects.put("water_fog_color", hex(generated.waterColor()));
-			effects.put("grass_color", hex(generated.grassColor()));
 			effects.put("foliage_color", hex(generated.grassColor()));
 			effects.put("dry_foliage_color", hex(generated.dryFoliageColor()));
+			effects.put("grass_color", hex(generated.grassColor()));
 			root.put("effects", effects);
+			if (generated.replacesVanillaTrees()) {
+				removeReplacedVanillaTrees(root);
+			}
 			pack.addResource(PackType.SERVER_DATA,
 					Identifier.fromNamespaceAndPath(id.getNamespace(), "worldgen/biome/" + id.getPath() + ".json"),
 					GSON.toJson(root).getBytes(StandardCharsets.UTF_8));
 			return;
 		}
 		pack.addBiome(id, generated.biome());
+	}
+
+	private static void removeReplacedVanillaTrees(Map<String, Object> root) {
+		Object featuresValue = root.get("features");
+		if (featuresValue == null && root.get("generation") instanceof Map<?, ?> generation) {
+			featuresValue = generation.get("features");
+		}
+		if (!(featuresValue instanceof List<?> steps)) {
+			return;
+		}
+
+		for (Object stepValue : steps) {
+			if (stepValue instanceof List<?> stepFeatures) {
+				stepFeatures.removeIf(SeededWorldgenBuilder::isReplacedVanillaTreeFeature);
+			}
+		}
+	}
+
+	private static boolean isReplacedVanillaTreeFeature(Object feature) {
+		return CUSTOM_TREE_REPLACED_VANILLA_FEATURES.contains(String.valueOf(feature));
 	}
 
 	private static Map<String, Object> mutableMap(Map<?, ?> source) {
@@ -1573,7 +1744,7 @@ public final class SeededWorldgenBuilder {
 	}
 
 	private static float clamp01(float v) {
-		return Math.max(0.0f, Math.min(1.0f, v));
+		return Math.clamp(v, 0.0f, 1.0f);
 	}
 
 	private static String perturbColor(String hex, Random random, int maxDelta) {
@@ -1598,8 +1769,7 @@ public final class SeededWorldgenBuilder {
 
 	private static int clampColor(int v) {
 		if (v < 0) return 0;
-		if (v > 255) return 255;
-		return v;
+		return Math.min(v, 255);
 	}
 
 	public static int hex(String hex) {
@@ -1611,32 +1781,182 @@ public final class SeededWorldgenBuilder {
 		return Integer.parseInt(hex, 16);
 	}
 
-    private static DimensionType generateDimensionTypeJson() {
-        // Pretty generic overworld-like dimension type
-		return DimensionType.dimensionType()
+	private static DimensionType generateDimensionTypeJson(
+			TerrainProfile profile,
+			BiomeTheme theme,
+			float avgTemp,
+			long seed
+	) {
+		Random typeRandom = new Random(seed
+				^ 0x6a09e667f3bcc909L
+				^ ((long) profile.ordinal() << 32)
+				^ theme.id().hashCode());
+
+		boolean cavernous = profile == TerrainProfile.CAVERNS
+				|| profile == TerrainProfile.ABYSSAL
+				|| (profile == TerrainProfile.RIFTS && typeRandom.nextFloat() < 0.45F)
+				|| (theme.id().contains("cave") && typeRandom.nextFloat() < 0.35F);
+		boolean infernal = profile == TerrainProfile.INFERNAL
+				|| theme.id().contains("ember")
+				|| theme.id().contains("brimstone")
+				|| theme.id().contains("sulfur");
+		boolean voidLike = profile == TerrainProfile.VOID
+				|| theme.id().contains("void")
+				|| theme.id().contains("starless")
+				|| theme.id().contains("chorus");
+		boolean skyborne = profile == TerrainProfile.SKYLANDS
+				|| profile == TerrainProfile.SPIRES
+				|| profile == TerrainProfile.ARCHIPELAGO;
+		boolean hot = infernal || avgTemp >= 1.25F;
+		boolean cold = avgTemp <= 0.15F || theme.id().contains("tundra") || theme.id().contains("aurora");
+
+		boolean hasSkylight = !cavernous && !(voidLike && typeRandom.nextFloat() < 0.35F);
+		boolean hasCeiling = cavernous || (infernal && typeRandom.nextFloat() < 0.38F);
+		float ambientLight = ambientLightFor(profile, cavernous, infernal, voidLike, typeRandom);
+		int monsterLightLimit = cavernous || voidLike ? typeRandom.nextInt(3) : typeRandom.nextInt(2);
+
+		DimensionType.Skybox skybox = dimensionSkybox(profile, cavernous, voidLike, typeRandom);
+		DimensionType.CardinalLightType cardinalLight = infernal || cavernous && typeRandom.nextBoolean()
+				? DimensionType.CardinalLightType.NETHER
+				: DimensionType.CardinalLightType.DEFAULT;
+
+		DimensionType type = DimensionType.dimensionType()
 				.hasFixedTime(false)
-				.hasSkylight(true)
-				.hasCeiling(false)
-				.coordinateScale(1.0)
+				.hasSkylight(hasSkylight)
+				.hasCeiling(hasCeiling)
+				.coordinateScale(coordinateScaleFor(profile, typeRandom))
 				.minY(-64)
 				.height(384)
 				.logicalHeight(384)
-				.infiniburn(BlockTags.INFINIBURN_OVERWORLD)
-				.ambientLight(0.0F)
-				.monsterSpawnLightUniform(0, 7)
-				.monsterSpawnBlockLightLimit(0)
-				.skybox(DimensionType.Skybox.OVERWORLD)
-				.cardinalLight(DimensionType.CardinalLightType.DEFAULT)
-				.timelinesTag(vanillaId("in_overworld"))
-				.attribute(EnvironmentAttributes.SKY_COLOR, "#78a7ff")
-				.attribute(EnvironmentAttributes.FOG_COLOR, "#c0d8ff")
-				.attribute(EnvironmentAttributes.CLOUD_COLOR, "#ccffffff")
-				.attribute(EnvironmentAttributes.CLOUD_HEIGHT, 192.33)
-				.attribute(EnvironmentAttributes.RESPAWN_ANCHOR_WORKS, false)
-				.attribute(EnvironmentAttributes.NETHER_PORTAL_SPAWNS_PIGLINS, true)
-				.bedRule(EnvironmentAttributes.BedRuleCondition.WHEN_DARK,
-						EnvironmentAttributes.BedRuleCondition.WHEN_DARK, false);
-    }
+				.infiniburn(infernal ? BlockTags.INFINIBURN_NETHER : BlockTags.INFINIBURN_OVERWORLD)
+				.ambientLight(ambientLight)
+				.monsterSpawnLightUniform(0, cavernous || voidLike ? 11 : 7)
+				.monsterSpawnBlockLightLimit(monsterLightLimit)
+				.skybox(skybox)
+				.cardinalLight(cardinalLight)
+				.timelinesTag(timelineTagFor(hasSkylight, infernal, voidLike))
+				.skyColor(theme.palette().sky())
+				.fogColor(theme.palette().fog())
+				.waterFogColor(theme.palette().water())
+				.cloudColor(cloudColorFor(theme.palette().fog()))
+				.cloudHeight(cloudHeightFor(profile, skyborne, cavernous, typeRandom))
+				.skyLightFactor(hasSkylight ? 1.0F : Math.max(0.15F, ambientLight + 0.15F))
+				.skyLightLevel(hasSkylight ? 1.0F : ambientLight)
+				.waterEvaporates(hot && typeRandom.nextFloat() < 0.78F)
+				.fastLava(infernal || typeRandom.nextFloat() < 0.08F)
+				.piglinsZombify(!infernal || typeRandom.nextFloat() < 0.25F)
+				.snowGolemMelts(hot || (!cold && typeRandom.nextFloat() < 0.18F))
+				.creakingActive(voidLike || cavernous && typeRandom.nextFloat() < 0.45F)
+				.respawnAnchorWorks(infernal || voidLike && typeRandom.nextFloat() < 0.45F)
+				.netherPortalSpawnsPiglins(infernal && typeRandom.nextFloat() < 0.75F);
+
+		if (infernal && typeRandom.nextFloat() < 0.45F) {
+			type.bedRule(BedRule.DESTROY_ON_USE);
+		} else if (voidLike && typeRandom.nextFloat() < 0.25F) {
+			type.bedRule(BedRule.DESTROY_ON_LEAVE);
+		} else {
+			type.bedRule(BedRule.CAN_SLEEP_WHEN_DARK);
+		}
+
+		return type;
+	}
+
+	private static double coordinateScaleFor(TerrainProfile profile, Random random) {
+		return switch (profile) {
+			case INFERNAL -> random.nextFloat() < 0.70F ? 8.0D : pick(random, 4.0D, 6.0D, 10.0D);
+			case VOID -> pick(random, 0.5D, 0.75D, 1.0D, 1.5D);
+			case SKYLANDS, ARCHIPELAGO, OCEANIC -> pick(random, 0.75D, 1.0D, 1.25D, 1.5D);
+			case CAVERNS, ABYSSAL, RIFTS -> pick(random, 1.0D, 1.25D, 1.5D, 2.0D);
+			case CHAOTIC -> pick(random, 0.5D, 1.0D, 2.0D, 4.0D);
+			default -> pick(random, 0.75D, 1.0D, 1.0D, 1.25D);
+		};
+	}
+
+	private static Identifier timelineTagFor(boolean hasSkylight, boolean infernal, boolean voidLike) {
+		if (voidLike) {
+			return vanillaId("in_end");
+		}
+		if (infernal || !hasSkylight) {
+			return vanillaId("in_nether");
+		}
+		return vanillaId("in_overworld");
+	}
+
+	private static float ambientLightFor(
+			TerrainProfile profile,
+			boolean cavernous,
+			boolean infernal,
+			boolean voidLike,
+			Random random
+	) {
+		float base = switch (profile) {
+			case INFERNAL -> 0.14F;
+			case CAVERNS -> 0.08F;
+			case ABYSSAL, VOID -> 0.04F;
+			case SKYLANDS, ARCHIPELAGO -> 0.02F;
+			default -> 0.0F;
+		};
+
+		if (cavernous) {
+			base += 0.04F + random.nextFloat() * 0.08F;
+		}
+		if (infernal) {
+			base += 0.06F + random.nextFloat() * 0.10F;
+		}
+		if (voidLike) {
+			base += random.nextFloat() * 0.05F;
+		}
+
+		return Math.min(base, 0.35F);
+	}
+
+	private static DimensionType.Skybox dimensionSkybox(
+			TerrainProfile profile,
+			boolean cavernous,
+			boolean voidLike,
+			Random random
+	) {
+		if (cavernous) {
+			return random.nextFloat() < 0.75F ? DimensionType.Skybox.NONE : DimensionType.Skybox.OVERWORLD;
+		}
+		if (voidLike || profile == TerrainProfile.VOID) {
+			return random.nextFloat() < 0.70F ? DimensionType.Skybox.END : DimensionType.Skybox.NONE;
+		}
+		if (profile == TerrainProfile.INFERNAL && random.nextFloat() < 0.35F) {
+			return DimensionType.Skybox.NONE;
+		}
+		return DimensionType.Skybox.OVERWORLD;
+	}
+
+	private static float cloudHeightFor(
+			TerrainProfile profile,
+			boolean skyborne,
+			boolean cavernous,
+			Random random
+	) {
+		if (cavernous) {
+			return 32.0F + random.nextFloat() * 48.0F;
+		}
+		if (skyborne) {
+			return 224.0F + random.nextFloat() * 96.0F;
+		}
+		return switch (profile) {
+			case MOUNTAINS, HIGHLANDS, SPIRES -> 224.0F + random.nextFloat() * 64.0F;
+			case OCEANIC, ARCHIPELAGO, MARSHLAND -> 128.0F + random.nextFloat() * 64.0F;
+			default -> 160.0F + random.nextFloat() * 96.0F;
+		};
+	}
+
+	private static String cloudColorFor(String fogColor) {
+		if (fogColor == null || !fogColor.startsWith("#") || fogColor.length() != 7) {
+			return "#ccffffff";
+		}
+		return "#cc" + fogColor.substring(1);
+	}
+
+	private static double pick(Random random, double... values) {
+		return values[random.nextInt(values.length)];
+	}
 
     /**
      * Maps a biome index to a value in [-2, 2] using a golden-ratio-style
@@ -1649,9 +1969,13 @@ public final class SeededWorldgenBuilder {
         return -2.0f + frac * 4.0f;
     }
 
-    private static JsonObject generateDimensionJson(Identifier dimIdPath, Map<Identifier, String> biomes,
-													Map<Identifier, BiomeKind> biomeKinds, String noiseSettingsRef) {
-        StringBuilder biomeEntries = new StringBuilder();
+	private static JsonElement generateDimensionJson(
+			Identifier dimensionTypeId,
+			Map<Identifier, String> biomes,
+			Map<Identifier, BiomeKind> biomeKinds,
+			Identifier noiseSettingsRef
+	) {
+		MultiNoise.Builder biomeSource = new MultiNoise.Builder();
         int index = 0;
 
         // Low-discrepancy (golden-ratio-style) spread across the full [-2, 2] parameter
@@ -1660,64 +1984,41 @@ public final class SeededWorldgenBuilder {
         // the range boundary after ~12 biomes, so most biomes ended up sharing an
         // identical multi-noise point and became unreachable in world generation.)
         for (Identifier path : biomes.keySet()) {
-            if (index > 0) biomeEntries.append(",\n");
-
             float t       = noiseAxis(index, 0.6180339887f);
             float h       = noiseAxis(index, 0.4142135624f);
             float cont    = noiseAxis(index, 0.3247179572f);
             float erosion = noiseAxis(index, 0.2360679775f);
             float weird   = noiseAxis(index, 0.1795871402f);
 
-            // Cave/deep biome kinds are pushed into the underground depth pocket
-            // instead of using a blind "every fifth biome" rule.
+            // Cave/deep biome kinds occupy only the underground depth pocket.
+            // Surface biomes get the opposite range so nearest-neighbor climate
+            // selection cannot pick a cave biome throughout the whole column.
             boolean underground = isUndergroundBiome(biomeKinds.get(path));
-            float depth = underground ? 1.2f + (index % 3) * 0.3f : 0.0f;
+            Parameter depth = underground
+                    ? Parameter.span(0.45F, 1.0F)
+                    : Parameter.span(-1.0F, 0.35F);
 
-            biomeEntries.append("""
-                {
-                  "biome": "%s",
-                  "parameters": {
-                    "temperature": %s,
-                    "humidity": %s,
-                    "continentalness": %s,
-                    "erosion": %s,
-                    "weirdness": %s,
-                    "depth": %s,
-                    "offset": 0.0
-                  }
-                }
-                """.formatted(
-                    path.toString(),
-					String.format(Locale.US, "%.2f", t),
-					String.format(Locale.US, "%.2f", h),
-					String.format(Locale.US, "%.2f", cont),
-					String.format(Locale.US, "%.2f", erosion),
-					String.format(Locale.US, "%.2f", weird),
-					String.format(Locale.US, "%.2f", depth)
-                ));
+			biomeSource.add(
+					path,
+					new Parameters(
+							Parameter.point(t),
+							Parameter.point(h),
+							Parameter.point(cont),
+							Parameter.point(erosion),
+							depth,
+							Parameter.point(weird),
+							0.0F
+					)
+			);
 
             index++;
         }
 
-		var json = """
-        {
-          "type": "%s:%s",
-          "generator": {
-            "type": "minecraft:noise",
-            "biome_source": {
-              "type": "minecraft:multi_noise",
-              "biomes": [
-        		%s
-              ]
-            },
-            "settings": "%s"
-          }
-        }
-        """.formatted(dimIdPath.getNamespace(), dimIdPath.getPath(), biomeEntries.toString(), noiseSettingsRef);
+		Dimension dimension = Dimension.dimension()
+				.type(dimensionTypeId)
+				.noiseGenerator(noiseSettingsRef, biomeSource.build());
 
-		System.out.println(json);
-
-		return new Gson().fromJson(json, JsonObject.class);
+		return Dimension.CODEC.encodeStart(JsonOps.INSTANCE, dimension).getOrThrow();
     }
 
 	private static boolean isUndergroundBiome(BiomeKind kind) {
@@ -1856,50 +2157,6 @@ public final class SeededWorldgenBuilder {
 //		rrp.addResource(PackType.SERVER_DATA, tagId, tagJson.getBytes(StandardCharsets.UTF_8));
 //	}
 
-	private static String generateLangJson(Map<String, String> biomeIdToName,
-                                           String dimIdPath,
-                                           String dimensionName) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("{\n");
-
-        boolean first = true;
-
-        for (Map.Entry<String, String> e : biomeIdToName.entrySet()) {
-            if (!first) sb.append(",\n");
-            first = false;
-            sb.append("  \"biome.")
-              .append(MOD_ID).append(".").append(e.getKey())
-              .append("\": \"").append(e.getValue()).append("\"");
-        }
-
-        if (!first) sb.append(",\n");
-        sb.append("  \"dimension.")
-          .append(MOD_ID).append(".").append(dimIdPath)
-          .append("\": \"").append(dimensionName).append("\"\n");
-
-        sb.append("}\n");
-        return sb.toString();
-    }
-
-    private static void addClientJson(RuntimeResourcePack rrp,
-                                      String pathWithoutExt,
-                                      String json) {
-        Identifier id = Identifier.fromNamespaceAndPath(MOD_ID, pathWithoutExt + ".json");
-        rrp.addResource(PackType.CLIENT_RESOURCES, id, json.getBytes(StandardCharsets.UTF_8));
-    }
-
-	/**
-	 * Turn a display name + hash into a safe path:
-	 * "Luminous Sky Basin", "3bvpqj_0" -> "luminous_sky_basin_3bvpqj_0"
-	 */
-	private static String nameToId(String displayName, String hashSuffix) {
-		String base = slugify(displayName);
-		if (hashSuffix == null || hashSuffix.isEmpty()) {
-			return base;
-		}
-		return base + "_" + hashSuffix;
-	}
-
 	/** Basic slugify: lower-case, spaces/punctuation -> '_', only [a-z0-9_]. */
 	private static String slugify(String raw) {
 		if (raw == null || raw.isEmpty()) return "unnamed";
@@ -1916,14 +2173,14 @@ public final class SeededWorldgenBuilder {
 				sb.append(c);
 				lastUnderscore = false;
 			} else {
-				if (!lastUnderscore && sb.length() > 0) {
+				if (!lastUnderscore && !sb.isEmpty()) {
 					sb.append('_');
 					lastUnderscore = true;
 				}
 			}
 		}
 
-		if (sb.length() == 0) return "unnamed";
+		if (sb.isEmpty()) return "unnamed";
 		// strip trailing underscore
 		int len = sb.length();
 		if (sb.charAt(len - 1) == '_') {

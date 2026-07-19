@@ -28,6 +28,7 @@ public final class PortalItems {
 
 	public static DataComponentType<Integer> PORTAL_INDEX;
 	public static Item PORTAL_KEY;
+	public static Item PORTAL_LOCATOR;
 
 	private PortalItems() {}
 
@@ -42,11 +43,37 @@ public final class PortalItems {
 		Identifier id = Identifier.fromNamespaceAndPath(MOD_ID, "portal_key");
 		PORTAL_KEY = Registry.register(BuiltInRegistries.ITEM, id,
 				new Item(new Item.Properties().setId(ResourceKey.create(Registries.ITEM, id)).stacksTo(16)));
+
+		Identifier locatorId = Identifier.fromNamespaceAndPath(MOD_ID, "portal_locator");
+		PORTAL_LOCATOR = Registry.register(BuiltInRegistries.ITEM, locatorId,
+				new PortalLocatorItem(new Item.Properties().setId(ResourceKey.create(Registries.ITEM, locatorId)).stacksTo(1)));
+	}
+
+	public static void generateDataResources(RuntimeResourcePack pack) {
+		String recipeJson = """
+				{
+				  "type": "minecraft:crafting_shapeless",
+				  "category": "equipment",
+				  "ingredients": [
+				    "minecraft:compass",
+				    "minecraft:amethyst_shard"
+				  ],
+				  "result": {
+				    "id": "geogenesis_dimensions:portal_locator"
+				  }
+				}
+				""";
+		pack.addResource(net.minecraft.server.packs.PackType.SERVER_DATA, Identifier.fromNamespaceAndPath(MOD_ID, "recipe/portal_locator.json"),
+				recipeJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
 	}
 
 	public static void generateResources(RuntimeResourcePack pack) {
 		Identifier modelId = Identifier.fromNamespaceAndPath(MOD_ID, "item/portal_key");
 		pack.addModel(Model.model("minecraft:item/amethyst_shard"), modelId);
 		pack.addItemModelInfo(new ItemModelDefinition(ItemModel.model(modelId)), Identifier.fromNamespaceAndPath(MOD_ID, "portal_key"));
+
+		Identifier locatorModelId = Identifier.fromNamespaceAndPath(MOD_ID, "item/portal_locator");
+		pack.addModel(Model.model("minecraft:item/compass"), locatorModelId);
+		pack.addItemModelInfo(new ItemModelDefinition(ItemModel.model(locatorModelId)), Identifier.fromNamespaceAndPath(MOD_ID, "portal_locator"));
 	}
 }

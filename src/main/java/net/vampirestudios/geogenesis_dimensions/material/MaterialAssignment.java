@@ -1,7 +1,7 @@
 package net.vampirestudios.geogenesis_dimensions.material;
 
 /** The material indices a single dimension claimed. */
-public record MaterialAssignment(int[] stoneIndices, int[] woodIndices, int[] leavesIndices) {
+public record MaterialAssignment(int[] stoneIndices, int[] woodIndices, int[] leavesIndices, int[][] leavesByWood) {
 
 	public int stone(int i) {
 		return stoneIndices[Math.floorMod(i, stoneIndices.length)];
@@ -13,6 +13,14 @@ public record MaterialAssignment(int[] stoneIndices, int[] woodIndices, int[] le
 
 	public int leaves(int i) {
 		return leavesIndices[Math.floorMod(i, leavesIndices.length)];
+	}
+
+	public int[] leavesForWood(int i) {
+		return leavesByWood[Math.floorMod(i, leavesByWood.length)];
+	}
+
+	public int leafVariantCount(int woodIndex) {
+		return leavesForWood(woodIndex).length;
 	}
 
 	public int primaryStone() {
@@ -37,6 +45,6 @@ public record MaterialAssignment(int[] stoneIndices, int[] woodIndices, int[] le
 	}
 
 	public int primaryLeaves() {
-		return leavesIndices[0];
+		return leavesByWood[0][0];
 	}
 }

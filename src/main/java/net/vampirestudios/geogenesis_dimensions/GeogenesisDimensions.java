@@ -20,8 +20,8 @@ import net.vampirestudios.geogenesis_dimensions.block.PortalItems;
 import net.vampirestudios.geogenesis_dimensions.material.MaterialAllocator;
 import net.vampirestudios.packwright.api.RuntimeResourcePack;
 import net.vampirestudios.packwright.api.SidedPackwrightCallback;
+import net.vampirestudios.packwright.assets.lang.Lang;
 
-import java.security.SecureRandom;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -34,6 +34,7 @@ public class GeogenesisDimensions implements ModInitializer {
 	private static final AtomicReference<RuntimeResourcePack> PENDING_ASSET_PACK = new AtomicReference<>();
 	private static final AtomicReference<RuntimeResourcePack> CURRENT_ASSET_PACK = new AtomicReference<>();
 	private static final AtomicReference<Map<Identifier, com.google.gson.JsonElement>> PENDING_DIMENSIONS = new AtomicReference<>();
+	private static RuntimeResourcePack STATIC_ASSET_PACK;
 	private static volatile Long lastGeneratedSeed;
 	private static volatile List<ResourceKey<Level>> pendingPortalTargets = List.of();
 	private static volatile boolean serverStarted;
@@ -48,12 +49,13 @@ public class GeogenesisDimensions implements ModInitializer {
 		PortalItems.init();
 		GeogenesisCreativeTabs.init();
 		PortalActivationHandler.register();
+		STATIC_ASSET_PACK = buildStaticAssetPack();
 
 		ServerLifecycleEvents.SERVER_STARTING.register(server -> SERVER = server);
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
 			SERVER = null;
 			serverStarted = false;
-			CURRENT_ASSET_PACK.set(null);
+			clearGeneratedWorldState();
 		});
 		ServerLifecycleEvents.SERVER_STARTED.register(server -> {
 			serverStarted = true;
@@ -67,14 +69,14 @@ public class GeogenesisDimensions implements ModInitializer {
 
 		SidedPackwrightCallback.AFTER_VANILLA.register((type, packs) -> {
 			if (type == PackType.SERVER_DATA) {
-				if (CURRENT_DATA_PACK.get() == null) {
-					generateForWorldSeed(new SecureRandom().nextLong());
-				}
 				RuntimeResourcePack pack = CURRENT_DATA_PACK.get();
 				if (pack != null) packs.add(pack);
 				return;
 			}
 
+			if (STATIC_ASSET_PACK != null) {
+				packs.add(STATIC_ASSET_PACK);
+			}
 			RuntimeResourcePack pack = CURRENT_ASSET_PACK.get();
 			if (pack != null) packs.add(pack);
 		});
@@ -117,7 +119,29 @@ public class GeogenesisDimensions implements ModInitializer {
 				.exceptionally(e -> {
 					e.printStackTrace();
 					return null;
-				});
+		});
+	}
+
+	private static RuntimeResourcePack buildStaticAssetPack() {
+		RuntimeResourcePack pack = RuntimeResourcePack.create("geogenesis_dimensions:static_assets");
+		pack.addResourcePackMcmeta("Geogenesis Dimensions static assets");
+		GeogenesisBlocks.generateClientResources(pack);
+		MaterialAllocator.generateFallbackClientResources(pack);
+		Lang lang = Lang.lang();
+		GeogenesisBlocks.addClientLangEntries(lang);
+		GeogenesisBlocks.writeClientLang(pack, lang);
+		pack.dump();
+		return pack;
+	}
+
+	private static void clearGeneratedWorldState() {
+		CURRENT_DATA_PACK.set(null);
+		PENDING_ASSET_PACK.set(null);
+		CURRENT_ASSET_PACK.set(null);
+		PENDING_DIMENSIONS.set(null);
+		lastGeneratedSeed = null;
+		pendingPortalTargets = List.of();
+		MaterialAllocator.reset();
 	}
 
 	/**
@@ -127,7 +151,6 @@ public class GeogenesisDimensions implements ModInitializer {
 	 */
 	public static synchronized void generateForWorldSeed(long seed) {
 		if (lastGeneratedSeed != null && lastGeneratedSeed == seed) return;
-		lastGeneratedSeed = seed;
 
 		GeogenesisDimensionsConfig config = GeogenesisDimensionsConfig.active();
 		Random masterRandom = new Random(seed);
@@ -137,9 +160,14 @@ public class GeogenesisDimensions implements ModInitializer {
 		dataPack.addDataPackMcmeta("Geogenesis Dimensions generated world data");
 		assetPack.addResourcePackMcmeta("Geogenesis Dimensions generated assets");
 
-		StructureGenerator.registerRuinTemplates(dataPack);
+		if (config.structureSettings().themedRuinsEnabled()) {
+			StructureGenerator.registerRuinTemplates(dataPack);
+		}
+		OverworldPortalStructure.register(dataPack, new Random(seed ^ 0x4D6F64706F727461L));
 		GeogenesisBlocks.generateDataResources(dataPack);
 		GeogenesisBlocks.generateClientResources(assetPack);
+		Lang clientLangEntries = Lang.lang();
+		GeogenesisBlocks.addClientLangEntries(clientLangEntries);
 		MaterialAllocator.reset();
 
 		List<CivilizationSystem.DimensionPlan> dimensionPlans = new java.util.ArrayList<>();
@@ -153,21 +181,40 @@ public class GeogenesisDimensions implements ModInitializer {
 		List<ResourceKey<Level>> generatedDimensions = new java.util.ArrayList<>();
 		Map<Identifier, com.google.gson.JsonElement> pendingDimensions = new java.util.LinkedHashMap<>();
 		for (CivilizationSystem.DimensionPlan plan : dimensionPlans) {
-			generatedDimensions.add(SeededWorldgenBuilder.buildForSeed(dataPack, assetPack, plan.seed(), plan.profile(), histories.get(plan.seed()), pendingDimensions));
+			generatedDimensions.add(SeededWorldgenBuilder.buildForSeed(
+					dataPack,
+					assetPack,
+					plan.seed(),
+					plan.profile(),
+					histories.get(plan.seed()),
+					pendingDimensions,
+					clientLangEntries
+			));
 		}
 		MaterialAllocator.flushBlockStates(assetPack);
+		GeogenesisBlocks.writeClientLang(assetPack, clientLangEntries);
 
 		// One portal_index per generated dimension, in generation order - any of the 3
 		// PortalMechanisms (frame/ring/shrine) reads this same list via a key item's
 		// portal_index component, so no per-mechanism routing table is needed.
 		pendingPortalTargets = List.copyOf(generatedDimensions);
 
+		// Only mark this seed as "done" once generation has actually reached the end -
+		// an exception anywhere above must leave this unset so the next attempt (e.g. on
+		// world reload) retries instead of silently no-op'ing forever.
+		lastGeneratedSeed = seed;
+
 		dataPack.dump();
 		assetPack.dump();
 		PENDING_DIMENSIONS.set(pendingDimensions);
 		CURRENT_DATA_PACK.set(dataPack);
 		PENDING_ASSET_PACK.set(assetPack);
+		CURRENT_ASSET_PACK.set(assetPack);
 		if (serverStarted && SERVER != null) {
+			ServerLevel overworld = SERVER.overworld();
+			if (overworld != null) {
+				PortalAttachments.setPortalTargets(overworld, pendingPortalTargets);
+			}
 			activateAssetPack(assetPack, SERVER);
 		}
 	}

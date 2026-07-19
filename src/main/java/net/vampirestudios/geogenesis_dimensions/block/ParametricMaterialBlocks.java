@@ -44,6 +44,7 @@ import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.WallBlock;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.grower.TreeGrower;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
@@ -176,14 +177,29 @@ public final class ParametricMaterialBlocks {
 							.condition(Condition.survivesExplosion())));
 		}
 		if (id.equals("material_leaves")) {
+			Condition canDropLeaves = Condition.anyOf(
+					Condition.reference(Identifier.withDefaultNamespace("tool/can_shear")),
+					Condition.reference(Identifier.withDefaultNamespace("tool/can_silk_touch"))
+			);
+			Condition cannotDropLeaves = Condition.invert(canDropLeaves);
 			return LootTable.block()
 					.pool(Pool.of().rolls(1)
-							.entry(Entry.item(blockId)
-									.condition(Condition.survivesExplosion())))
+							.entry(Entry.alternatives(
+									Entry.item(blockId)
+											.condition(canDropLeaves),
+									Entry.item(Identifier.fromNamespaceAndPath(MOD_ID, "material_sapling"))
+											.condition(Condition.survivesExplosion())
+											.condition(Condition.tableBonus(Identifier.withDefaultNamespace("fortune"),
+													0.05F, 0.0625F, 0.083333336F, 0.1F))
+							)))
 					.pool(Pool.of().rolls(1)
-							.entry(Entry.item(Identifier.fromNamespaceAndPath(MOD_ID, "material_sapling"))
-									.condition(Condition.randomChance(0.05F))
-									.condition(Condition.survivesExplosion())));
+							.condition(cannotDropLeaves)
+							.entry(Entry.item(Identifier.withDefaultNamespace("stick"))
+									.condition(Condition.tableBonus(Identifier.withDefaultNamespace("fortune"),
+											0.02F, 0.022222223F, 0.025F, 0.033333335F, 0.1F))
+									.function(LootFunction.setCount(NumberProvider.uniform(1, 2)))
+									.function(LootFunction.explosionDecay())))
+					.randomSequence(Identifier.fromNamespaceAndPath(MOD_ID, "blocks/material_leaves"));
 		}
 		return LootTable.droppingSurvivesExplosion(blockId);
 	}
@@ -352,7 +368,7 @@ public final class ParametricMaterialBlocks {
 	private static class MatPillarBlock extends RotatedPillarBlock {
 		MatPillarBlock(BlockBehaviour.Properties properties) {
 			super(properties);
-			registerDefaultState(this.stateDefinition.any().setValue(MAT, 0));
+			registerDefaultState(defaultBlockState().setValue(MAT, 0));
 		}
 
 		@Override
@@ -632,7 +648,7 @@ public final class ParametricMaterialBlocks {
 	private static class MatLeavesBlock extends LeavesBlock {
 		MatLeavesBlock(BlockBehaviour.Properties properties) {
 			super(AmbientLeavesBlockSoundPlayer.noAmbientSound(), properties);
-			registerDefaultState(this.stateDefinition.any().setValue(MAT, 0));
+			registerDefaultState(defaultBlockState().setValue(MAT, 0));
 		}
 
 		@Override
@@ -695,12 +711,13 @@ public final class ParametricMaterialBlocks {
 
 		private static boolean canGrowTree(ServerLevel level, BlockPos pos, int height) {
 			BlockState below = level.getBlockState(pos.below());
-			if (!below.is(BlockTags.DIRT)) return false;
+			if (!canGrowOn(below)) return false;
 			for (int y = 0; y <= height; y++) {
 				int radius = y < 2 ? 0 : 2;
 				for (int x = -radius; x <= radius; x++) {
 					for (int z = -radius; z <= radius; z++) {
 						BlockPos check = pos.offset(x, y, z);
+						if (check.equals(pos)) continue;
 						BlockState state = level.getBlockState(check);
 						if (!state.isAir() && !state.canBeReplaced()) {
 							return false;
@@ -709,6 +726,15 @@ public final class ParametricMaterialBlocks {
 				}
 			}
 			return true;
+		}
+
+		private static boolean canGrowOn(BlockState state) {
+			return state.is(BlockTags.DIRT)
+					|| state.is(Blocks.GRASS_BLOCK)
+					|| state.is(Blocks.MOSS_BLOCK)
+					|| state.is(Blocks.MYCELIUM)
+					|| state.is(Blocks.MUD)
+					|| state.is(Blocks.CLAY);
 		}
 
 		private static void placeLog(ServerLevel level, BlockPos pos, int mat, Direction.Axis axis) {
@@ -720,7 +746,11 @@ public final class ParametricMaterialBlocks {
 		private static void placeLeaves(ServerLevel level, BlockPos pos, int mat) {
 			BlockState existing = level.getBlockState(pos);
 			if (existing.isAir() || existing.canBeReplaced()) {
-				level.setBlock(pos, LEAVES.defaultBlockState().setValue(MAT, mat), 3);
+				level.setBlock(pos, LEAVES.defaultBlockState()
+						.setValue(MAT, MaterialAllocator.primaryLeavesForWood(mat))
+						.setValue(LeavesBlock.DISTANCE, 1)
+						.setValue(LeavesBlock.PERSISTENT, false)
+						.setValue(LeavesBlock.WATERLOGGED, false), 3);
 			}
 		}
 
