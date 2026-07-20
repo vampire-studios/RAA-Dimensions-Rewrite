@@ -14,16 +14,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
+import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.MOD_ID;
+import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.modId;
+
 public final class OverworldPortalStructure {
 
-	public static final String MOD_ID = "geogenesis_dimensions";
-	public static final Identifier PORTAL_SHRINES_TAG = Identifier.fromNamespaceAndPath(MOD_ID, "portal_shrines");
+	public static final Identifier PORTAL_SHRINES_TAG = modId("portal_shrines");
 
 	private OverworldPortalStructure() {}
 
 	static void register(RuntimeResourcePack rrp, Random random) {
 		rrp.addResource(PackType.SERVER_DATA,
-				Identifier.fromNamespaceAndPath(MOD_ID, "structure/portals/overworld_portal_shrine.nbt"),
+				modId("structure/portals/overworld_portal_shrine.nbt"),
 				buildShrineNbt()
 		);
 
@@ -34,7 +36,7 @@ public final class OverworldPortalStructure {
 				    {
 				      "element": {
 				        "element_type": "minecraft:single_pool_element",
-				        "location": "geogenesis_dimensions:portals/overworld_portal_shrine",
+				        "location": "%s:portals/overworld_portal_shrine",
 				        "processors": "minecraft:empty",
 				        "projection": "rigid"
 				      },
@@ -42,7 +44,7 @@ public final class OverworldPortalStructure {
 				    }
 				  ]
 				}
-				""");
+				""".formatted(MOD_ID));
 
 		addJson(rrp, "worldgen/structure/overworld_portal_shrine", """
 				{
@@ -50,14 +52,14 @@ public final class OverworldPortalStructure {
 				  "biomes": "#minecraft:is_overworld",
 				  "step": "surface_structures",
 				  "spawn_overrides": {},
-				  "start_pool": "geogenesis_dimensions:overworld_portal_shrine_pool",
+				  "start_pool": "%s:overworld_portal_shrine_pool",
 				  "size": 1,
 				  "start_height": {"absolute": 0},
 				  "project_start_to_heightmap": "WORLD_SURFACE_WG",
 				  "use_expansion_hack": false,
 				  "max_distance_from_center": 14
 				}
-				""");
+				""".formatted(MOD_ID));
 
 		int salt = random.nextInt(1_000_000);
 		addJson(rrp, "worldgen/structure_set/overworld_portal_shrine_set", """
@@ -70,19 +72,19 @@ public final class OverworldPortalStructure {
 				  },
 				  "structures": [
 				    {
-				      "structure": "geogenesis_dimensions:overworld_portal_shrine",
+				      "structure": "%s:overworld_portal_shrine",
 				      "weight": 1
 				    }
 				  ]
 				}
-				""".formatted(salt));
+				""".formatted(salt, MOD_ID));
 
-		rrp.addTag(Identifier.fromNamespaceAndPath(MOD_ID, "worldgen/structure/portal_shrines"),
-				Tag.of(Identifier.fromNamespaceAndPath(MOD_ID, "overworld_portal_shrine")));
+		rrp.addTag(modId("worldgen/structure/portal_shrines"),
+				Tag.of(modId("overworld_portal_shrine")));
 	}
 
 	private static void addJson(RuntimeResourcePack rrp, String path, String json) {
-		Identifier id = Identifier.fromNamespaceAndPath(MOD_ID, path + ".json");
+		Identifier id = modId(path + ".json");
 		rrp.addResource(PackType.SERVER_DATA, id, json.getBytes(StandardCharsets.UTF_8));
 	}
 

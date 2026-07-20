@@ -20,6 +20,8 @@ import net.minecraft.world.phys.Vec3;
 import net.vampirestudios.geogenesis_dimensions.PortalAttachments;
 import org.jspecify.annotations.Nullable;
 
+import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.MOD_ID;
+
 /**
  * The "inside the portal" fill block, modeled on vanilla's {@code NetherPortalBlock}
  * but deliberately simplified: our frame is always a fixed shape (not vanilla's
@@ -54,7 +56,7 @@ public class DimensionalPortalBlock extends Block implements Portal {
 	@Override
 	public @Nullable TeleportTransition getPortalDestination(ServerLevel currentLevel, Entity entity, BlockPos portalEntryPos) {
 		ResourceKey<Level> currentDim = currentLevel.dimension();
-		boolean inGeneratedDimension = currentDim.identifier().getNamespace().equals(PortalAttachments.MOD_ID);
+		boolean inGeneratedDimension = currentDim.identifier().getNamespace().equals(MOD_ID);
 
 		if (inGeneratedDimension) {
 			return returnToOverworld(currentLevel, entity);

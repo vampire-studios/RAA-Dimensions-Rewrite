@@ -11,8 +11,10 @@
 		"ServerPacksSourceMixin"
 	],
 	"client": [
-		"CreateWorldScreenMixin",
 		"WorldOpenFlowsMixin"
+	],
+	"server": [
+		"MainMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

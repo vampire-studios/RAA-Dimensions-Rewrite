@@ -26,17 +26,32 @@ import java.util.Map;
  */
 final class StructureNbtWriter {
 
-	record PlacedBlock(int x, int y, int z, BlockState state, CompoundTag blockEntityNbt) {}
+	/**
+	 * {@code stateTag} is the palette entry ({@code Name} + optional {@code Properties})
+	 * written directly - kept as raw NBT instead of a live {@link BlockState} because
+	 * per-material blocks are registered later (at world load, via RRE) than these
+	 * templates are baked. Use {@link #stateTag(BlockState)} for vanilla blocks.
+	 */
+	record PlacedBlock(int x, int y, int z, CompoundTag stateTag, CompoundTag blockEntityNbt) {
+		/** Convenience for statically-registered (vanilla or mod-init) blocks. */
+		PlacedBlock(int x, int y, int z, BlockState state, CompoundTag blockEntityNbt) {
+			this(x, y, z, StructureNbtWriter.stateTag(state), blockEntityNbt);
+		}
+	}
 
 	private StructureNbtWriter() {}
 
+	static CompoundTag stateTag(BlockState state) {
+		return NbtUtils.writeBlockState(state);
+	}
+
 	/** Builds gzip-compressed structure NBT bytes, matching the schema StructureTemplate.save() writes. */
 	static byte[] write(List<PlacedBlock> blocks, int sizeX, int sizeY, int sizeZ) {
-		Map<BlockState, Integer> paletteIndices = new LinkedHashMap<>();
+		Map<CompoundTag, Integer> paletteIndices = new LinkedHashMap<>();
 		ListTag blockList = new ListTag();
 
 		for (PlacedBlock block : blocks) {
-			int paletteIndex = paletteIndices.computeIfAbsent(block.state(), s -> paletteIndices.size());
+			int paletteIndex = paletteIndices.computeIfAbsent(block.stateTag(), s -> paletteIndices.size());
 
 			CompoundTag blockTag = new CompoundTag();
 			ListTag pos = new ListTag();
@@ -52,8 +67,8 @@ final class StructureNbtWriter {
 		}
 
 		ListTag paletteList = new ListTag();
-		for (BlockState state : paletteIndices.keySet()) {
-			paletteList.add(NbtUtils.writeBlockState(state));
+		for (CompoundTag stateTag : paletteIndices.keySet()) {
+			paletteList.add(stateTag);
 		}
 
 		ListTag sizeList = new ListTag();

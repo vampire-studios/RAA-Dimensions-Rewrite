@@ -19,6 +19,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.modId;
+
 /**
  * Registers dimension-specific trees using the wood and foliage materials
  * assigned to each generated dimension.
@@ -31,12 +33,6 @@ import java.util.Objects;
  */
 final class DimensionFeatures {
 
-	private static final String MOD_ID = "geogenesis_dimensions";
-
-	private static final Identifier MATERIAL_LOG = id("material_log");
-	private static final Identifier MATERIAL_LEAVES = id("material_leaves");
-
-	private static final String MATERIAL_PROPERTY = "mat";
 	private static final String TREE_HEIGHTMAP = "MOTION_BLOCKING_NO_LEAVES";
 
 	private static final PlacedFeature.Offset BLOCK_BELOW =
@@ -184,6 +180,8 @@ final class DimensionFeatures {
 			int leavesIndex,
 			TreeShape shape
 	) {
+		Identifier logId = net.vampirestudios.geogenesis_dimensions.material.MaterialAllocator.logBlockId(woodIndex);
+		Identifier leavesId = net.vampirestudios.geogenesis_dimensions.material.MaterialAllocator.leavesBlockId(leavesIndex);
 		WorldgenBlockState trunkState = trunkState(woodIndex);
 		WorldgenBlockState foliageState = foliageState(leavesIndex);
 		BlockStateProvider trunkProvider =
@@ -192,7 +190,7 @@ final class DimensionFeatures {
 		BlockStateProvider foliageProvider =
 				BlockStateProvider.simple(foliageState);
 
-		return createTreeShape(shape, trunkProvider)
+		return createTreeShape(shape, trunkProvider, logId, leavesId)
 				.trunkProvider(trunkProvider)
 				.foliageProvider(foliageProvider)
 				.ignoreVines()
@@ -218,10 +216,12 @@ final class DimensionFeatures {
 
 	private static TreeFeatureBuilder createTreeShape(
 			TreeShape shape,
-			BlockStateProvider rootProvider
+			BlockStateProvider rootProvider,
+			Identifier logId,
+			Identifier leavesId
 	) {
 		return switch (shape) {
-			case BASIC_BLOB -> simpleTree()
+			case BASIC_BLOB -> simpleTree(logId, leavesId)
 					.straightTrunk(4, 2, 0)
 					.blobFoliage(
 							constant(2),
@@ -229,10 +229,10 @@ final class DimensionFeatures {
 							3
 					);
 			case POPLAR -> Features.poplarTree(
-					MATERIAL_LOG,
-					MATERIAL_LEAVES
+					logId,
+					leavesId
 			);
-			case PINE -> simpleTree()
+			case PINE -> simpleTree(logId, leavesId)
 					.straightTrunk(7, 3, 1)
 					.pineFoliage(
 							constant(2),
@@ -240,14 +240,14 @@ final class DimensionFeatures {
 							uniform(3, 5)
 					);
 
-			case ACACIA -> simpleTree()
+			case ACACIA -> simpleTree(logId, leavesId)
 					.forkingTrunk(5, 2, 2)
 					.acaciaFoliage(
 							constant(2),
 							constant(0)
 					);
 
-			case BENT_BLOB -> simpleTree()
+			case BENT_BLOB -> simpleTree(logId, leavesId)
 					.bendingTrunk(
 							5,
 							2,
@@ -261,7 +261,7 @@ final class DimensionFeatures {
 							2
 					);
 
-			case FANCY -> simpleTree()
+			case FANCY -> simpleTree(logId, leavesId)
 					.fancyTrunk(4, 3, 1)
 					.fancyFoliage(
 							constant(2),
@@ -272,7 +272,7 @@ final class DimensionFeatures {
 							TreeFeatureSize.twoLayers(0, 0, 0)
 					);
 
-			case GIANT_JUNGLE -> simpleTree()
+			case GIANT_JUNGLE -> simpleTree(logId, leavesId)
 					.giantTrunk(7, 2, 1)
 					.megaJungleFoliage(
 							constant(2),
@@ -283,7 +283,7 @@ final class DimensionFeatures {
 							TreeFeatureSize.twoLayers(1, 1, 2)
 					);
 
-			case MEGA_JUNGLE -> simpleTree()
+			case MEGA_JUNGLE -> simpleTree(logId, leavesId)
 					.megaJungleTrunk(8, 3, 1)
 					.megaJungleFoliage(
 							constant(2),
@@ -294,7 +294,7 @@ final class DimensionFeatures {
 							TreeFeatureSize.twoLayers(1, 1, 2)
 					);
 
-			case DARK_OAK -> simpleTree()
+			case DARK_OAK -> simpleTree(logId, leavesId)
 					.darkOakTrunk(6, 2, 1)
 					.foliagePlacer(
 							TreeFoliagePlacer.darkOak(
@@ -306,7 +306,7 @@ final class DimensionFeatures {
 							TreeFeatureSize.twoLayers(1, 1, 0)
 					);
 
-			case CHERRY -> simpleTree()
+			case CHERRY -> simpleTree(logId, leavesId)
 					.cherryTrunk(
 							6,
 							2,
@@ -329,7 +329,7 @@ final class DimensionFeatures {
 							TreeFeatureSize.twoLayers(1, 0, 2)
 					);
 
-			case BRANCHING_SPRUCE -> simpleTree()
+			case BRANCHING_SPRUCE -> simpleTree(logId, leavesId)
 					.upwardsBranchingTrunk(
 							5,
 							2,
@@ -337,7 +337,7 @@ final class DimensionFeatures {
 							uniform(2, 5),
 							0.55F,
 							uniform(1, 2),
-							List.of(MATERIAL_LEAVES)
+							List.of(leavesId)
 					)
 					.spruceFoliage(
 							constant(2),
@@ -348,7 +348,7 @@ final class DimensionFeatures {
 							TreeFeatureSize.twoLayers(2, 0, 2)
 					);
 
-			case RANDOM_CANOPY -> simpleTree()
+			case RANDOM_CANOPY -> simpleTree(logId, leavesId)
 					.straightTrunk(5, 1, 2)
 					.randomSpreadFoliage(
 							constant(3),
@@ -360,7 +360,7 @@ final class DimensionFeatures {
 							TreeFeatureSize.twoLayers(1, 0, 2)
 					);
 
-			case JUNGLE_BUSH -> simpleTree()
+			case JUNGLE_BUSH -> simpleTree(logId, leavesId)
 					.straightTrunk(2, 1, 0)
 					.bushFoliage(
 							constant(2),
@@ -371,7 +371,7 @@ final class DimensionFeatures {
 							TreeFeatureSize.twoLayers(0, 0, 1)
 					);
 
-			case MANGROVE -> simpleTree()
+			case MANGROVE -> simpleTree(logId, leavesId)
 					.bendingTrunk(
 							4,
 							2,
@@ -389,7 +389,7 @@ final class DimensionFeatures {
 							TreeFeatureSize.twoLayers(1, 0, 2)
 					);
 
-			case FORKING_PINE -> simpleTree()
+			case FORKING_PINE -> simpleTree(logId, leavesId)
 					.forkingTrunk(6, 3, 1)
 					.pineFoliage(
 							constant(2),
@@ -407,7 +407,7 @@ final class DimensionFeatures {
 					)
 					.shelfMushrooms(0.12F);
 
-			case GIANT_DARK_OAK -> simpleTree()
+			case GIANT_DARK_OAK -> simpleTree(logId, leavesId)
 					.giantTrunk(5, 2, 2)
 					.foliagePlacer(
 							TreeFoliagePlacer.darkOak(
@@ -419,7 +419,7 @@ final class DimensionFeatures {
 							TreeFeatureSize.twoLayers(1, 1, 1)
 					);
 
-			case TALL_POPLAR -> simpleTree()
+			case TALL_POPLAR -> simpleTree(logId, leavesId)
 					.poplarTrunk(
 							9,
 							4,
@@ -437,7 +437,7 @@ final class DimensionFeatures {
 							TreeFeatureSize.twoLayers(2, 0, 2)
 					);
 
-			case ROOTED_CHERRY -> simpleTree()
+			case ROOTED_CHERRY -> simpleTree(logId, leavesId)
 					.cherryTrunk(
 							5,
 							2,
@@ -464,7 +464,7 @@ final class DimensionFeatures {
 							)
 					);
 
-			case WIDE_BRANCHING -> simpleTree()
+			case WIDE_BRANCHING -> simpleTree(logId, leavesId)
 					.upwardsBranchingTrunk(
 							7,
 							3,
@@ -472,7 +472,7 @@ final class DimensionFeatures {
 							uniform(3, 7),
 							0.7F,
 							uniform(1, 3),
-							List.of(MATERIAL_LEAVES)
+							List.of(leavesId)
 					)
 					.randomSpreadFoliage(
 							constant(3),
@@ -484,7 +484,7 @@ final class DimensionFeatures {
 							TreeFeatureSize.twoLayers(1, 0, 3)
 					);
 
-			case BENT_BUSH -> simpleTree()
+			case BENT_BUSH -> simpleTree(logId, leavesId)
 					.bendingTrunk(
 							3,
 							2,
@@ -502,7 +502,7 @@ final class DimensionFeatures {
 					)
 					.shelfMushrooms(0.08F);
 
-			case FANCY_DARK_OAK -> simpleTree()
+			case FANCY_DARK_OAK -> simpleTree(logId, leavesId)
 					.fancyTrunk(6, 4, 2)
 					.foliagePlacer(
 							TreeFoliagePlacer.darkOak(
@@ -520,7 +520,7 @@ final class DimensionFeatures {
 							)
 					);
 
-			case MEGA_PINE -> simpleTree()
+			case MEGA_PINE -> simpleTree(logId, leavesId)
 					.megaJungleTrunk(10, 4, 2)
 					.megaPineFoliage(
 							constant(1),
@@ -531,7 +531,7 @@ final class DimensionFeatures {
 							TreeFeatureSize.twoLayers(2, 0, 2)
 					);
 
-			case CHERRY_CANOPY -> simpleTree()
+			case CHERRY_CANOPY -> simpleTree(logId, leavesId)
 					.straightTrunk(4, 2, 0)
 					.cherryFoliage(
 							constant(4),
@@ -546,7 +546,7 @@ final class DimensionFeatures {
 							TreeFeatureSize.twoLayers(1, 0, 1)
 					);
 
-			case ROOTED_FORK -> simpleTree()
+			case ROOTED_FORK -> simpleTree(logId, leavesId)
 					.forkingTrunk(4, 2, 2)
 					.blobFoliage(
 							constant(3),
@@ -563,7 +563,7 @@ final class DimensionFeatures {
 			 * Additional variants
 			 */
 
-			case TALL_SPRUCE -> simpleTree()
+			case TALL_SPRUCE -> simpleTree(logId, leavesId)
 					.straightTrunk(10, 4, 1)
 					.spruceFoliage(
 							constant(2),
@@ -574,7 +574,7 @@ final class DimensionFeatures {
 							TreeFeatureSize.twoLayers(2, 0, 3)
 					);
 
-			case GIANT_MEGA_PINE -> simpleTree()
+			case GIANT_MEGA_PINE -> simpleTree(logId, leavesId)
 					.giantTrunk(9, 3, 1)
 					.megaPineFoliage(
 							constant(1),
@@ -585,7 +585,7 @@ final class DimensionFeatures {
 							TreeFeatureSize.twoLayers(2, 1, 3)
 					);
 
-			case WEEPING_CHERRY -> simpleTree()
+			case WEEPING_CHERRY -> simpleTree(logId, leavesId)
 					.cherryTrunk(
 							7,
 							3,
@@ -611,7 +611,7 @@ final class DimensionFeatures {
 							)
 					);
 
-			case FLOWERING_CANOPY -> simpleTree()
+			case FLOWERING_CANOPY -> simpleTree(logId, leavesId)
 					.fancyTrunk(5, 3, 2)
 					.cherryFoliage(
 							constant(5),
@@ -632,7 +632,7 @@ final class DimensionFeatures {
 							)
 					);
 
-			case BENT_PINE -> simpleTree()
+			case BENT_PINE -> simpleTree(logId, leavesId)
 					.bendingTrunk(
 							7,
 							3,
@@ -649,7 +649,7 @@ final class DimensionFeatures {
 							TreeFeatureSize.twoLayers(2, 0, 2)
 					);
 
-			case UMBRELLA_ACACIA -> simpleTree()
+			case UMBRELLA_ACACIA -> simpleTree(logId, leavesId)
 					.forkingTrunk(7, 3, 2)
 					.acaciaFoliage(
 							constant(3),
@@ -659,7 +659,7 @@ final class DimensionFeatures {
 							TreeFeatureSize.twoLayers(1, 0, 2)
 					);
 
-			case GIANT_CHERRY -> simpleTree()
+			case GIANT_CHERRY -> simpleTree(logId, leavesId)
 					.giantTrunk(8, 3, 1)
 					.cherryFoliage(
 							constant(5),
@@ -674,7 +674,7 @@ final class DimensionFeatures {
 							TreeFeatureSize.twoLayers(2, 1, 3)
 					);
 
-			case MUSHROOM_POPLAR -> simpleTree()
+			case MUSHROOM_POPLAR -> simpleTree(logId, leavesId)
 					.poplarTrunk(
 							8,
 							3,
@@ -694,10 +694,10 @@ final class DimensionFeatures {
 		};
 	}
 
-	private static TreeFeatureBuilder simpleTree() {
+	private static TreeFeatureBuilder simpleTree(Identifier logId, Identifier leavesId) {
 		return Features.simpleTree(
-				MATERIAL_LOG,
-				MATERIAL_LEAVES
+				logId,
+				leavesId
 		);
 	}
 
@@ -729,22 +729,15 @@ final class DimensionFeatures {
 		);
 	}
 
-	private static WorldgenBlockState materialState(
-			Identifier block,
-			int materialIndex
-	) {
-		return WorldgenBlockState
-				.blockState(block)
-				.property(MATERIAL_PROPERTY, materialIndex);
-	}
-
 	private static WorldgenBlockState trunkState(int materialIndex) {
-		return materialState(MATERIAL_LOG, materialIndex)
+		return WorldgenBlockState
+				.blockState(net.vampirestudios.geogenesis_dimensions.material.MaterialAllocator.logBlockId(materialIndex))
 				.property("axis", "y");
 	}
 
 	private static WorldgenBlockState foliageState(int materialIndex) {
-		return materialState(MATERIAL_LEAVES, materialIndex)
+		return WorldgenBlockState
+				.blockState(net.vampirestudios.geogenesis_dimensions.material.MaterialAllocator.leavesBlockId(materialIndex))
 				.property("distance", 1)
 				.property("persistent", false)
 				.property("waterlogged", false);
@@ -759,7 +752,7 @@ final class DimensionFeatures {
 	}
 
 	private static Identifier id(String path) {
-		return Identifier.fromNamespaceAndPath(MOD_ID, path);
+		return modId(path);
 	}
 
 	private static Identifier vanilla(String path) {

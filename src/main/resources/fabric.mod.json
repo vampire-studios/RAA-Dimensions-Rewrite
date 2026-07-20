@@ -15,6 +15,12 @@
 		],
 		"main": [
 			"net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions"
+		],
+		"runtime_registry_extender:extension_setup": [
+			"net.vampirestudios.geogenesis_dimensions.registry.GeogenesisDimensionsRegistryInit"
+		],
+		"runtime_registry_extender:values_loader": [
+			"net.vampirestudios.geogenesis_dimensions.registry.GeogenesisDimensionsLoader"
 		]
 	},
 	"mixins": [
@@ -23,6 +29,7 @@
 	"depends": {
 		"fabricloader": ">=0.18.0",
 		"fabric-api": "*",
-		"minecraft": ">=1.21.11-alpha.25.46.a"
+		"minecraft": ">=26.3-alpha.4",
+		"runtime_registry_extender": "*"
 	}
 }

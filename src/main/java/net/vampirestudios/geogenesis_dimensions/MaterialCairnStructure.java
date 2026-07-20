@@ -3,10 +3,9 @@ package net.vampirestudios.geogenesis_dimensions;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackType;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.vampirestudios.geogenesis_dimensions.block.ParametricMaterialBlocks;
+import net.vampirestudios.geogenesis_dimensions.block.MaterialShape;
 import net.vampirestudios.geogenesis_dimensions.material.MaterialAssignment;
 import net.vampirestudios.packwright.api.RuntimeResourcePack;
 
@@ -23,6 +22,8 @@ import java.util.Random;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.modId;
+
 /**
  * Generates and registers material-themed landmarks for each generated dimension.
  *
@@ -32,41 +33,97 @@ import java.util.stream.Collectors;
  */
 final class MaterialCairnStructure {
 
-	private static final String MOD_ID = "geogenesis_dimensions";
 	private static final String SURFACE_HEIGHTMAP = "WORLD_SURFACE_WG";
 
 	private static final List<StructureDefinition> STRUCTURES = List.of(
 			// Minor landmarks: frequent navigation points and small discoveries.
-			structure("cairn", "cairns", PlacementGroup.MINOR, 6, 10,
-					TerrainAdaptation.BEARD_THIN, MaterialCairnStructure::buildCairnNbt),
-			structure("standing_stone", "standing_stones", PlacementGroup.MINOR, 5, 12,
-					TerrainAdaptation.BEARD_THIN, MaterialCairnStructure::buildStandingStoneNbt),
-			structure("waystone", "waystones", PlacementGroup.MINOR, 5, 12,
-					TerrainAdaptation.BEARD_THIN, MaterialCairnStructure::buildWaystoneNbt),
+			structure("cairn", "cairns", PlacementGroup.MINOR, 6, 12,
+					TerrainAdaptation.BEARD_THIN, List.of(
+							variant("", 5, MaterialCairnStructure::buildCairnNbt),
+							variant("tall", 2, MaterialCairnStructure::buildTallCairnNbt),
+							variant("ringed", 2, MaterialCairnStructure::buildRingedCairnNbt)
+					)),
+			structure("standing_stone", "standing_stones", PlacementGroup.MINOR, 5, 14,
+					TerrainAdaptation.BEARD_THIN, List.of(
+							variant("", 4, MaterialCairnStructure::buildStandingStoneNbt),
+							variant("split", 2, MaterialCairnStructure::buildSplitStandingStoneNbt),
+							variant("altar", 1, MaterialCairnStructure::buildAltarStandingStoneNbt)
+					)),
+			structure("waystone", "waystones", PlacementGroup.MINOR, 5, 14,
+					TerrainAdaptation.BEARD_THIN, List.of(
+							variant("", 4, MaterialCairnStructure::buildWaystoneNbt),
+							variant("twin", 2, MaterialCairnStructure::buildTwinWaystoneNbt)
+					)),
 			structure("well", "wells", PlacementGroup.MINOR, 4, 14,
-					TerrainAdaptation.BEARD_THIN, MaterialCairnStructure::buildWellNbt),
-			structure("stone_circle", "stone_circles", PlacementGroup.MINOR, 2, 16,
-					TerrainAdaptation.BEARD_THIN, MaterialCairnStructure::buildStoneCircleNbt),
+					TerrainAdaptation.BEARD_THIN, List.of(
+							variant("", 4, MaterialCairnStructure::buildWellNbt),
+							variant("dry", 1, MaterialCairnStructure::buildDryWellNbt)
+					)),
+			structure("stone_circle", "stone_circles", PlacementGroup.MINOR, 3, 18,
+					TerrainAdaptation.BEARD_THIN, List.of(
+							variant("", 3, MaterialCairnStructure::buildStoneCircleNbt),
+							variant("broken", 2, MaterialCairnStructure::buildBrokenStoneCircleNbt)
+					)),
+			structure("obelisk", "obelisks", PlacementGroup.MINOR, 4, 14,
+					TerrainAdaptation.BEARD_THIN, MaterialCairnStructure::buildObeliskNbt),
+			structure("roadside_altar", "roadside_altars", PlacementGroup.MINOR, 3, 14,
+					TerrainAdaptation.BEARD_THIN, MaterialCairnStructure::buildRoadsideAltarNbt),
+			structure("fallen_column", "fallen_columns", PlacementGroup.MINOR, 3, 16,
+					TerrainAdaptation.BEARD_THIN, MaterialCairnStructure::buildFallenColumnNbt),
 
 			// Medium landmarks: proper ruins with interiors, loot, or long silhouettes.
-			structure("arch", "arches", PlacementGroup.MEDIUM, 5, 16,
-					TerrainAdaptation.BEARD_THIN, MaterialCairnStructure::buildArchNbt),
-			structure("ruined_shrine", "ruined_shrines", PlacementGroup.MEDIUM, 4, 18,
-					TerrainAdaptation.BEARD_BOX, MaterialCairnStructure::buildRuinedShrineNbt),
-			structure("tomb", "tombs", PlacementGroup.MEDIUM, 3, 18,
-					TerrainAdaptation.BEARD_BOX, MaterialCairnStructure::buildTombNbt),
-			structure("aqueduct", "aqueducts", PlacementGroup.MEDIUM, 2, 24,
-					TerrainAdaptation.BEARD_THIN, MaterialCairnStructure::buildAqueductNbt),
+			structure("arch", "arches", PlacementGroup.MEDIUM, 5, 20,
+					TerrainAdaptation.BEARD_THIN, List.of(
+							variant("", 4, MaterialCairnStructure::buildArchNbt),
+							variant("collapsed", 2, MaterialCairnStructure::buildCollapsedArchNbt),
+							variant("twin", 1, MaterialCairnStructure::buildTwinArchNbt)
+					)),
+			structure("ruined_shrine", "ruined_shrines", PlacementGroup.MEDIUM, 4, 20,
+					TerrainAdaptation.BEARD_BOX, List.of(
+							variant("", 3, MaterialCairnStructure::buildRuinedShrineNbt),
+							variant("open_air", 2, MaterialCairnStructure::buildOpenAirShrineNbt)
+					)),
+			structure("tomb", "tombs", PlacementGroup.MEDIUM, 3, 20,
+					TerrainAdaptation.BEARD_BOX, List.of(
+							variant("", 3, MaterialCairnStructure::buildTombNbt),
+							variant("pillared", 1, MaterialCairnStructure::buildPillaredTombNbt)
+					)),
+			structure("aqueduct", "aqueducts", PlacementGroup.MEDIUM, 2, 28,
+					TerrainAdaptation.BEARD_THIN, List.of(
+							variant("", 3, MaterialCairnStructure::buildAqueductNbt),
+							variant("broken", 2, MaterialCairnStructure::buildBrokenAqueductNbt)
+					)),
+			structure("ruined_house", "ruined_houses", PlacementGroup.MEDIUM, 5, 20,
+					TerrainAdaptation.BEARD_BOX, List.of(
+							variant("", 3, MaterialCairnStructure::buildRuinedHouseNbt),
+							variant("courtyard", 1, MaterialCairnStructure::buildCourtyardHouseNbt)
+					)),
+			structure("colonnade", "colonnades", PlacementGroup.MEDIUM, 3, 22,
+					TerrainAdaptation.BEARD_THIN, MaterialCairnStructure::buildColonnadeNbt),
+			structure("gate_ruin", "gate_ruins", PlacementGroup.MEDIUM, 3, 22,
+					TerrainAdaptation.BEARD_THIN, MaterialCairnStructure::buildGateRuinNbt),
+			structure("sunken_court", "sunken_courts", PlacementGroup.MEDIUM, 2, 24,
+					TerrainAdaptation.BEARD_BOX, MaterialCairnStructure::buildSunkenCourtNbt),
 
 			// Major landmarks: deliberately uncommon skyline structures.
-			structure("watchtower", "watchtowers", PlacementGroup.MAJOR, 5, 24,
-					TerrainAdaptation.BEARD_BOX, MaterialCairnStructure::buildWatchtowerNbt),
-			structure("reliquary", "reliquaries", PlacementGroup.MAJOR, 4, 28,
+			structure("watchtower", "watchtowers", PlacementGroup.MAJOR, 5, 26,
+					TerrainAdaptation.BEARD_BOX, List.of(
+							variant("", 4, MaterialCairnStructure::buildWatchtowerNbt),
+							variant("collapsed", 2, MaterialCairnStructure::buildCollapsedWatchtowerNbt)
+					)),
+			structure("reliquary", "reliquaries", PlacementGroup.MAJOR, 4, 30,
 					TerrainAdaptation.BEARD_BOX, MaterialCairnStructure::buildReliquaryNbt),
-			structure("bridge_gate", "bridge_gates", PlacementGroup.MAJOR, 4, 30,
+			structure("bridge_gate", "bridge_gates", PlacementGroup.MAJOR, 4, 32,
 					TerrainAdaptation.BEARD_THIN, MaterialCairnStructure::buildBridgeGateNbt),
-			structure("beacon_spire", "beacon_spires", PlacementGroup.MAJOR, 2, 30,
-					TerrainAdaptation.BEARD_BOX, MaterialCairnStructure::buildBeaconSpireNbt)
+			structure("beacon_spire", "beacon_spires", PlacementGroup.MAJOR, 2, 32,
+					TerrainAdaptation.BEARD_BOX, List.of(
+							variant("", 3, MaterialCairnStructure::buildBeaconSpireNbt),
+							variant("split_crown", 1, MaterialCairnStructure::buildSplitCrownSpireNbt)
+					)),
+			structure("amphitheater", "amphitheaters", PlacementGroup.MAJOR, 2, 34,
+					TerrainAdaptation.BEARD_BOX, MaterialCairnStructure::buildAmphitheaterNbt),
+			structure("ruined_keep", "ruined_keeps", PlacementGroup.MAJOR, 2, 36,
+					TerrainAdaptation.BEARD_BOX, MaterialCairnStructure::buildRuinedKeepNbt)
 	);
 
 	private MaterialCairnStructure() {}
@@ -150,6 +207,26 @@ final class MaterialCairnStructure {
 			TerrainAdaptation terrainAdaptation,
 			Function<Palette, byte[]> factory
 	) {
+		return structure(
+				name,
+				folder,
+				group,
+				weight,
+				maxDistance,
+				terrainAdaptation,
+				List.of(variant("", 1, factory))
+		);
+	}
+
+	private static StructureDefinition structure(
+			String name,
+			String folder,
+			PlacementGroup group,
+			int weight,
+			int maxDistance,
+			TerrainAdaptation terrainAdaptation,
+			List<StructureVariant> variants
+	) {
 		return new StructureDefinition(
 				name,
 				folder,
@@ -157,8 +234,16 @@ final class MaterialCairnStructure {
 				weight,
 				maxDistance,
 				terrainAdaptation,
-				factory
+				List.copyOf(variants)
 		);
+	}
+
+	private static StructureVariant variant(
+			String suffix,
+			int weight,
+			Function<Palette, byte[]> factory
+	) {
+		return new StructureVariant(suffix, weight, factory);
 	}
 
 	private static void registerStructure(
@@ -170,10 +255,20 @@ final class MaterialCairnStructure {
 	) {
 		String structureName = structureName(dimensionPath, definition);
 		String poolName = structureName + "_pool";
-		String templatePath = definition.folder() + "/" + dimensionPath;
+		List<TemplatePoolEntry> poolEntries = new ArrayList<>(definition.variants().size());
 
-		rrp.addData(id("structure/" + templatePath + ".nbt"), definition.factory().apply(palette));
-		addTemplatePoolJson(rrp, poolName, id(templatePath).toString());
+		for (StructureVariant variant : definition.variants()) {
+			String templateName = variant.templateName(dimensionPath);
+			String templatePath = definition.folder() + "/" + templateName;
+
+			rrp.addData(
+					id("structure/" + templatePath + ".nbt"),
+					variant.factory().apply(palette)
+			);
+			poolEntries.add(new TemplatePoolEntry(id(templatePath).toString(), variant.weight()));
+		}
+
+		addTemplatePoolJson(rrp, poolName, poolEntries);
 		addStructureJson(
 				rrp,
 				structureName,
@@ -201,26 +296,40 @@ final class MaterialCairnStructure {
 	}
 
 	private static Identifier id(String path) {
-		return Identifier.fromNamespaceAndPath(MOD_ID, path);
+		return modId(path);
 	}
 
-	private static void addTemplatePoolJson(RuntimeResourcePack rrp, String poolName, String templateLocation) {
+	private static void addTemplatePoolJson(
+			RuntimeResourcePack rrp,
+			String poolName,
+			List<TemplatePoolEntry> entries
+	) {
+		if (entries.isEmpty()) {
+			throw new IllegalArgumentException("A template pool must contain at least one entry");
+		}
+
+		String elementsJson = entries.stream()
+				.map(entry -> """
+						{
+						  "element": {
+						    "element_type": "minecraft:single_pool_element",
+						    "location": "%s",
+						    "processors": "minecraft:empty",
+						    "projection": "rigid"
+						  },
+						  "weight": %d
+						}
+						""".formatted(entry.location(), entry.weight()))
+				.collect(Collectors.joining(",\n"));
+
 		String json = """
 				{
 				  "fallback": "minecraft:empty",
 				  "elements": [
-				    {
-				      "element": {
-				        "element_type": "minecraft:single_pool_element",
-				        "location": "%s",
-				        "processors": "minecraft:empty",
-				        "projection": "rigid"
-				      },
-				      "weight": 1
-				    }
+				%s
 				  ]
 				}
-				""".formatted(templateLocation);
+				""".formatted(elementsJson);
 		rrp.addResource(
 				PackType.SERVER_DATA,
 				id("worldgen/template_pool/" + poolName + ".json"),
@@ -963,6 +1072,910 @@ final class MaterialCairnStructure {
 		return template.build();
 	}
 
+	/** A taller cairn variant with a narrow memorial stack and buried cache. */
+	private static byte[] buildTallCairnNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(7, 8, 7);
+		int center = 3;
+
+		for (int x = 0; x < 7; x++) {
+			for (int z = 0; z < 7; z++) {
+				int distance = Math.abs(x - center) + Math.abs(z - center);
+				if (distance <= 4 && (x != center || z != center)) {
+					template.place(x, 0, z, palette.foundation(x, 0, z));
+				}
+				if (distance <= 3 && distance > 0 && (x + z) % 2 == 0) {
+					template.placeIfEmpty(x, 1, z, palette.weathered(x, 1, z));
+				}
+			}
+		}
+
+		template.placeChest(center, 0, center, "minecraft:chests/simple_dungeon");
+		for (int y = 2; y <= 5; y++) {
+			template.place(center, y, center, y == 4 ? palette.chiseled() : palette.polished());
+			if (y <= 3) {
+				template.place(center - 1, y, center, palette.weathered(center - 1, y, center));
+				template.place(center + 1, y, center, palette.weathered(center + 1, y, center));
+			}
+		}
+		template.place(center, 6, center, palette.chiseled());
+		template.place(center, 7, center, Blocks.AMETHYST_BLOCK.defaultBlockState());
+		return template.build();
+	}
+
+	/** A low cairn enclosed by a ceremonial ring of marker stones. */
+	private static byte[] buildRingedCairnNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(9, 6, 9);
+		int center = 4;
+
+		for (int x = 0; x < 9; x++) {
+			for (int z = 0; z < 9; z++) {
+				int dx = x - center;
+				int dz = z - center;
+				int distanceSquared = dx * dx + dz * dz;
+				if (distanceSquared >= 10 && distanceSquared <= 18) {
+					template.place(x, 0, z, palette.foundation(x, 0, z));
+				}
+				if (Math.abs(dx) + Math.abs(dz) <= 3 && (x != center || z != center)) {
+					template.placeIfEmpty(x, 0, z, palette.floor(x, 0, z));
+				}
+			}
+		}
+
+		template.placeChest(center, 0, center, "minecraft:chests/simple_dungeon");
+		for (int x = center - 2; x <= center + 2; x++) {
+			for (int z = center - 2; z <= center + 2; z++) {
+				if (Math.abs(x - center) + Math.abs(z - center) <= 2 && (x + z) % 2 == 0) {
+					template.place(x, 1, z, palette.weathered(x, 1, z));
+				}
+			}
+		}
+		for (int[] position : new int[][] {{4, 2}, {3, 3}, {5, 3}, {3, 5}, {5, 5}, {4, 6}}) {
+			template.place(position[0], 2, position[1], palette.bricks());
+		}
+		template.place(center, 3, center, palette.polished());
+		template.place(center, 4, center, palette.chiseled());
+
+		for (int[] marker : new int[][] {{4, 0}, {8, 4}, {4, 8}, {0, 4}}) {
+			template.placeIfEmpty(marker[0], 1, marker[1], palette.polished());
+			template.place(marker[0], 2, marker[1], palette.chiseled());
+		}
+		return template.build();
+	}
+
+	/** Two fractured monoliths leaning away from a shared ritual base. */
+	private static byte[] buildSplitStandingStoneNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(9, 10, 7);
+
+		for (int x = 1; x <= 7; x++) {
+			for (int z = 1; z <= 5; z++) {
+				if (Math.abs(x - 4) + Math.abs(z - 3) <= 4) {
+					template.place(x, 0, z, palette.floor(x, 0, z));
+				}
+			}
+		}
+
+		int[][] left = {{3, 3}, {3, 3}, {3, 3}, {2, 3}, {2, 3}, {2, 3}, {1, 3}};
+		int[][] right = {{5, 3}, {5, 3}, {5, 3}, {6, 3}, {6, 3}, {6, 3}, {7, 3}, {7, 3}};
+		for (int y = 1; y <= left.length; y++) {
+			int[] position = left[y - 1];
+			template.place(position[0], y, position[1], y == left.length ? palette.chiseled() : palette.weathered(position[0], y, position[1]));
+		}
+		for (int y = 1; y <= right.length; y++) {
+			int[] position = right[y - 1];
+			template.place(position[0], y, position[1], y == right.length ? palette.chiseled() : palette.weathered(position[0], y, position[1]));
+		}
+
+		for (int x = 3; x <= 5; x++) {
+			template.place(x, 1, 1, palette.polished());
+		}
+		template.place(4, 2, 1, Blocks.AMETHYST_BLOCK.defaultBlockState());
+		return template.build();
+	}
+
+	/** A broad monolith standing behind a low outdoor offering altar. */
+	private static byte[] buildAltarStandingStoneNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(9, 8, 9);
+
+		for (int x = 1; x <= 7; x++) {
+			for (int z = 1; z <= 7; z++) {
+				if (Math.abs(x - 4) + Math.abs(z - 4) <= 5) {
+					template.place(x, 0, z, palette.floor(x, 0, z));
+				}
+			}
+		}
+
+		for (int y = 1; y <= 6; y++) {
+			for (int x = 3; x <= 5; x++) {
+				template.place(x, y, 6, y == 3 ? palette.chiseled() : palette.weathered(x, y, 6));
+			}
+		}
+		template.place(4, 7, 6, Blocks.AMETHYST_BLOCK.defaultBlockState());
+
+		for (int x = 3; x <= 5; x++) {
+			for (int z = 2; z <= 4; z++) {
+				template.place(x, 1, z, palette.polished());
+			}
+		}
+		template.place(4, 2, 3, palette.chiseled());
+		template.place(4, 3, 3, Blocks.GLOWSTONE.defaultBlockState());
+		return template.build();
+	}
+
+	/** A paired waystone with a luminous lintel between its marker pillars. */
+	private static byte[] buildTwinWaystoneNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(9, 8, 7);
+
+		for (int x = 1; x <= 7; x++) {
+			for (int z = 1; z <= 5; z++) {
+				if (Math.abs(x - 4) + Math.abs(z - 3) <= 5) {
+					template.place(x, 0, z, palette.floor(x, 0, z));
+				}
+			}
+		}
+
+		for (int x : new int[] {3, 5}) {
+			for (int y = 1; y <= 5; y++) {
+				template.place(x, y, 3, y == 3 ? palette.chiseled() : palette.polished());
+			}
+			for (int z : new int[] {2, 4}) {
+				template.place(x, 2, z, palette.bricks());
+				template.place(x, 3, z, palette.chiseled());
+			}
+		}
+		for (int x = 3; x <= 5; x++) {
+			if (x == 4) {
+				template.place(x, 6, 3, Blocks.GLOWSTONE.defaultBlockState());
+			} else {
+				template.place(x, 6, 3, palette.bricks());
+			}
+		}
+		template.place(4, 7, 3, Blocks.AMETHYST_BLOCK.defaultBlockState());
+		return template.build();
+	}
+
+	/** A dry, partially collapsed well whose basin conceals a small cache. */
+	private static byte[] buildDryWellNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(7, 6, 7);
+
+		for (int x = 0; x < 7; x++) {
+			for (int z = 0; z < 7; z++) {
+				boolean border = x == 0 || x == 6 || z == 0 || z == 6;
+				boolean center = x == 3 && z == 3;
+				if (!center) {
+					template.place(x, 0, z, border ? palette.foundation(x, 0, z) : palette.floor(x, 0, z));
+				}
+			}
+		}
+		template.placeChest(3, 0, 3, "minecraft:chests/abandoned_mineshaft");
+
+		for (int x = 1; x <= 5; x++) {
+			for (int z = 1; z <= 5; z++) {
+				boolean rim = x == 1 || x == 5 || z == 1 || z == 5;
+				boolean collapsed = (x >= 4 && z == 1) || (x == 5 && z <= 3);
+				if (rim && !collapsed) {
+					template.place(x, 1, z, palette.weathered(x, 1, z));
+				}
+			}
+		}
+		for (int[] support : new int[][] {{1, 1}, {1, 5}, {5, 5}}) {
+			template.pillarIfEmpty(support[0], support[1], 2, 4, palette.polished());
+			template.placeIfEmpty(support[0], 5, support[1], palette.chiseled());
+		}
+		for (int x = 1; x <= 4; x++) {
+			template.placeIfEmpty(x, 5, 5, palette.bricks());
+		}
+		return template.build();
+	}
+
+	/** A damaged stone circle with missing uprights and a fractured central dais. */
+	private static byte[] buildBrokenStoneCircleNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(13, 7, 13);
+		int center = 6;
+
+		for (int x = 1; x <= 11; x++) {
+			for (int z = 1; z <= 11; z++) {
+				int dx = x - center;
+				int dz = z - center;
+				int distanceSquared = dx * dx + dz * dz;
+				if (distanceSquared >= 22 && distanceSquared <= 32 && (x + z) % 3 != 0) {
+					template.place(x, 0, z, palette.foundation(x, 0, z));
+				}
+			}
+		}
+
+		int[][] monoliths = {
+				{6, 1, 4}, {10, 3, 5}, {11, 7, 3}, {8, 11, 5}, {2, 9, 4}, {1, 5, 2}
+		};
+		for (int[] monolith : monoliths) {
+			for (int y = 1; y <= monolith[2]; y++) {
+				template.place(monolith[0], y, monolith[1], y == monolith[2]
+						? palette.chiseled()
+						: palette.weathered(monolith[0], y, monolith[1]));
+			}
+		}
+
+		for (int x = 4; x <= 8; x++) {
+			for (int z = 4; z <= 8; z++) {
+				if (Math.abs(x - center) + Math.abs(z - center) <= 3 && (x + z) % 4 != 0) {
+					template.place(x, 0, z, palette.tiles());
+				}
+			}
+		}
+		template.place(6, 1, 6, palette.chiseled());
+		template.place(7, 1, 6, Blocks.AMETHYST_BLOCK.defaultBlockState());
+		return template.build();
+	}
+
+	/** A compact stepped obelisk used as a directional or territorial marker. */
+	private static byte[] buildObeliskNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(7, 12, 7);
+		int center = 3;
+
+		for (int x = 0; x < 7; x++) {
+			for (int z = 0; z < 7; z++) {
+				int distance = Math.abs(x - center) + Math.abs(z - center);
+				if (distance <= 4) {
+					template.place(x, 0, z, palette.foundation(x, 0, z));
+				}
+				if (distance <= 2) {
+					template.place(x, 1, z, palette.polished());
+				}
+			}
+		}
+
+		for (int y = 2; y <= 9; y++) {
+			int radius = y <= 3 ? 1 : 0;
+			for (int x = center - radius; x <= center + radius; x++) {
+				for (int z = center - radius; z <= center + radius; z++) {
+					if (radius == 0 || x == center - radius || x == center + radius
+							|| z == center - radius || z == center + radius) {
+						template.place(x, y, z, y == 5 ? palette.chiseled() : palette.wall(x, y, z));
+					}
+				}
+			}
+		}
+		template.place(center, 10, center, palette.chiseled());
+		template.place(center, 11, center, Blocks.AMETHYST_BLOCK.defaultBlockState());
+		return template.build();
+	}
+
+	/** A small roadside altar with a processional path and luminous offering niche. */
+	private static byte[] buildRoadsideAltarNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(9, 7, 7);
+
+		for (int x = 0; x < 9; x++) {
+			for (int z = 0; z < 7; z++) {
+				boolean path = z == 3;
+				boolean court = x >= 4 && x <= 8 && z >= 1 && z <= 5;
+				if (path || court) {
+					template.place(x, 0, z, path ? palette.tiles() : palette.floor(x, 0, z));
+				}
+			}
+		}
+
+		for (int y = 1; y <= 5; y++) {
+			for (int z = 1; z <= 5; z++) {
+				boolean niche = z >= 2 && z <= 4 && y <= 3;
+				if (!niche) {
+					template.place(8, y, z, palette.wall(8, y, z));
+				}
+			}
+		}
+		for (int z = 2; z <= 4; z++) {
+			template.place(6, 1, z, palette.polished());
+		}
+		template.place(7, 2, 3, palette.chiseled());
+		template.place(8, 3, 3, Blocks.GLOWSTONE.defaultBlockState());
+		template.place(8, 6, 3, Blocks.AMETHYST_BLOCK.defaultBlockState());
+		return template.build();
+	}
+
+	/** A shattered monumental column lying beside its surviving plinth. */
+	private static byte[] buildFallenColumnNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(13, 5, 7);
+
+		for (int x = 0; x < 13; x++) {
+			for (int z = 1; z <= 5; z++) {
+				if ((x <= 3 || x >= 5) && (x + z) % 3 != 0) {
+					template.place(x, 0, z, palette.foundation(x, 0, z));
+				}
+			}
+		}
+
+		for (int x = 3; x <= 10; x++) {
+			template.place(x, 1, 3, x == 6 ? palette.chiseled() : palette.polished());
+			if (x <= 8) {
+				template.place(x, 2, 3, palette.weathered(x, 2, 3));
+			}
+		}
+		for (int y = 1; y <= 3; y++) {
+			for (int z = 2; z <= 4; z++) {
+				template.placeIfEmpty(1, y, z, y == 2 ? palette.chiseled() : palette.bricks());
+			}
+		}
+		template.place(1, 4, 3, Blocks.AMETHYST_BLOCK.defaultBlockState());
+		return template.build();
+	}
+
+	/** A heavily damaged arch whose surviving half frames a rubble-strewn path. */
+	private static byte[] buildCollapsedArchNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(11, 7, 7);
+
+		for (int x = 0; x < 11; x++) {
+			for (int z = 1; z <= 5; z++) {
+				if (z == 3 || x <= 3 || x >= 7) {
+					template.place(x, 0, z, z == 3 ? palette.tiles() : palette.foundation(x, 0, z));
+				}
+			}
+		}
+
+		for (int y = 1; y <= 5; y++) {
+			for (int z = 2; z <= 4; z++) {
+				template.place(2, y, z, palette.wall(2, y, z));
+				if (y <= 3) {
+					template.place(8, y, z, palette.weathered(8, y, z));
+				}
+			}
+		}
+		for (int z = 2; z <= 4; z++) {
+			template.place(3, 6, z, palette.bricks());
+			template.place(4, 6, z, z == 3 ? palette.chiseled() : palette.bricks());
+		}
+		for (int[] rubble : new int[][] {{6, 1}, {7, 2}, {8, 5}, {9, 4}, {5, 5}}) {
+			template.place(rubble[0], 1, rubble[1], palette.weathered(rubble[0], 1, rubble[1]));
+		}
+		return template.build();
+	}
+
+	/** A long ceremonial gateway composed of two adjacent arches. */
+	private static byte[] buildTwinArchNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(15, 9, 5);
+
+		for (int x = 0; x < 15; x++) {
+			for (int z = 0; z < 5; z++) {
+				if (z == 2 || x <= 2 || (x >= 6 && x <= 8) || x >= 12) {
+					template.place(x, 0, z, z == 2 ? palette.tiles() : palette.foundation(x, 0, z));
+				}
+			}
+		}
+
+		for (int x : new int[] {2, 7, 12}) {
+			for (int z = 1; z <= 3; z++) {
+				for (int y = 1; y <= 6; y++) {
+					template.place(x, y, z, y == 4 ? palette.chiseled() : palette.wall(x, y, z));
+				}
+			}
+		}
+		for (int spanStart : new int[] {2, 7}) {
+			for (int z = 1; z <= 3; z++) {
+				template.place(spanStart + 1, 7, z, palette.bricks());
+				template.place(spanStart + 4, 7, z, palette.bricks());
+				template.place(spanStart + 2, 8, z, palette.polished());
+				template.place(spanStart + 3, 8, z, palette.polished());
+			}
+		}
+		return template.build();
+	}
+
+	/** An open-air shrine enclosed by partial columns rather than solid walls. */
+	private static byte[] buildOpenAirShrineNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(13, 8, 11);
+
+		for (int x = 0; x < 13; x++) {
+			for (int z = 0; z < 11; z++) {
+				boolean border = x == 0 || x == 12 || z == 0 || z == 10;
+				template.place(x, 0, z, border ? palette.foundation(x, 0, z) : palette.floor(x, 0, z));
+			}
+		}
+
+		for (int[] pillar : new int[][] {
+				{1, 1}, {4, 1}, {8, 1}, {11, 1},
+				{1, 9}, {4, 9}, {8, 9}, {11, 9},
+				{1, 4}, {1, 6}, {11, 4}, {11, 6}
+		}) {
+			int height = (pillar[0] + pillar[1]) % 3 == 0 ? 5 : 6;
+			template.pillar(pillar[0], pillar[1], 1, height, palette.polished());
+			template.place(pillar[0], height + 1, pillar[1], palette.chiseled());
+		}
+		for (int x = 3; x <= 9; x++) {
+			for (int z = 6; z <= 8; z++) {
+				template.place(x, 1, z, palette.polished());
+			}
+		}
+		template.place(6, 2, 7, Blocks.AMETHYST_BLOCK.defaultBlockState());
+		template.place(6, 3, 7, Blocks.GLOWSTONE.defaultBlockState());
+		template.placeChest(10, 1, 5, "minecraft:chests/stronghold_corridor");
+		return template.build();
+	}
+
+	/** A pillared mausoleum with a raised roofline and central sarcophagus. */
+	private static byte[] buildPillaredTombNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(13, 9, 13);
+
+		for (int x = 0; x < 13; x++) {
+			for (int z = 0; z < 13; z++) {
+				boolean clippedCorner = (x <= 1 || x >= 11) && (z <= 1 || z >= 11);
+				if (!clippedCorner) {
+					template.place(x, 0, z, palette.foundation(x, 0, z));
+				}
+			}
+		}
+
+		for (int y = 1; y <= 5; y++) {
+			for (int x = 2; x <= 10; x++) {
+				for (int z = 2; z <= 10; z++) {
+					boolean wall = x == 2 || x == 10 || z == 2 || z == 10;
+					boolean doorway = z == 2 && x >= 5 && x <= 7 && y <= 3;
+					boolean window = y == 3 && ((x == 2 || x == 10) && z == 6);
+					if (wall && !doorway && !window) {
+						template.place(x, y, z, palette.wall(x, y, z));
+					}
+				}
+			}
+		}
+		for (int[] pillar : new int[][] {{1, 3}, {1, 9}, {11, 3}, {11, 9}}) {
+			template.pillar(pillar[0], pillar[1], 1, 6, palette.polished());
+			template.place(pillar[0], 7, pillar[1], palette.chiseled());
+		}
+		for (int x = 2; x <= 10; x++) {
+			for (int z = 2; z <= 10; z++) {
+				if (x == 2 || x == 10 || z == 2 || z == 10) {
+					template.placeIfEmpty(x, 6, z, palette.bricks());
+				}
+			}
+		}
+		for (int x = 4; x <= 8; x++) {
+			for (int z = 5; z <= 8; z++) {
+				if (x != 6 || z != 6) {
+					template.place(x, 1, z, palette.polished());
+				}
+			}
+		}
+		template.place(6, 2, 7, palette.chiseled());
+		template.placeChest(6, 1, 6, "minecraft:chests/desert_pyramid");
+		template.place(6, 8, 6, Blocks.AMETHYST_BLOCK.defaultBlockState());
+		return template.build();
+	}
+
+	/** A fractured aqueduct with a dry channel and one collapsed span. */
+	private static byte[] buildBrokenAqueductNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(19, 10, 5);
+
+		for (int x : new int[] {0, 6, 12, 18}) {
+			for (int z = 0; z < 5; z++) {
+				for (int y = 0; y <= (x == 12 ? 4 : 7); y++) {
+					template.place(x, y, z, y == 4 ? palette.chiseled() : palette.wall(x, y, z));
+				}
+			}
+		}
+		for (int spanStart : new int[] {0, 6}) {
+			for (int z = 0; z < 5; z++) {
+				template.place(spanStart + 1, 7, z, palette.bricks());
+				template.place(spanStart + 5, 7, z, palette.bricks());
+				template.place(spanStart + 2, 8, z, palette.bricks());
+				template.place(spanStart + 4, 8, z, palette.bricks());
+				template.place(spanStart + 3, 8, z, palette.chiseled());
+			}
+		}
+		for (int x = 0; x <= 11; x++) {
+			for (int z = 0; z < 5; z++) {
+				template.placeIfEmpty(x, 9, z, z == 0 || z == 4 ? palette.bricks() : palette.tiles());
+			}
+		}
+		for (int[] rubble : new int[][] {{13, 1}, {14, 2}, {15, 3}, {16, 1}, {17, 4}}) {
+			template.place(rubble[0], 0, rubble[1], palette.foundation(rubble[0], 0, rubble[1]));
+			template.place(rubble[0], 1, rubble[1], palette.weathered(rubble[0], 1, rubble[1]));
+		}
+		return template.build();
+	}
+
+	/** A compact ruined dwelling with a hearth, partial roof, and cellar cache. */
+	private static byte[] buildRuinedHouseNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(13, 9, 11);
+
+		for (int x = 0; x < 13; x++) {
+			for (int z = 0; z < 11; z++) {
+				template.place(x, 0, z, x == 0 || x == 12 || z == 0 || z == 10
+						? palette.foundation(x, 0, z)
+						: palette.floor(x, 0, z));
+			}
+		}
+		for (int y = 1; y <= 5; y++) {
+			for (int x = 0; x < 13; x++) {
+				boolean doorway = zDoorway(x, y, 5, 7, 3);
+				boolean window = y == 3 && (x == 2 || x == 10);
+				if (!doorway && !window) {
+					template.place(x, y, 0, palette.wall(x, y, 0));
+				}
+				if (!(y >= 4 && x >= 8) && !window) {
+					template.place(x, y, 10, palette.wall(x, y, 10));
+				}
+			}
+			for (int z = 1; z < 10; z++) {
+				boolean sideWindow = y == 3 && (z == 3 || z == 7);
+				if (!sideWindow && !(y >= 5 && z <= 3)) {
+					template.place(0, y, z, palette.wall(0, y, z));
+				}
+				if (!sideWindow && !(y >= 4 && z >= 7)) {
+					template.place(12, y, z, palette.wall(12, y, z));
+				}
+			}
+		}
+		for (int[] pillar : new int[][] {{1, 1}, {11, 1}, {1, 9}, {11, 9}}) {
+			template.pillarIfEmpty(pillar[0], pillar[1], 1, 6, palette.polished());
+		}
+		for (int x = 1; x <= 7; x++) {
+			for (int z = 1; z <= 9; z++) {
+				if (x == 1 || x == 7 || z == 1 || z == 9) {
+					template.placeIfEmpty(x, 7, z, palette.tiles());
+				}
+			}
+		}
+		for (int x = 2; x <= 4; x++) {
+			for (int z = 6; z <= 8; z++) {
+				template.place(x, 1, z, palette.polished());
+			}
+		}
+		template.place(3, 2, 7, Blocks.GLOWSTONE.defaultBlockState());
+		template.placeChest(10, 1, 8, "minecraft:chests/village/village_mason");
+		return template.build();
+	}
+
+	/** A larger residential ruin arranged around a paved central courtyard. */
+	private static byte[] buildCourtyardHouseNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(15, 8, 15);
+
+		for (int x = 0; x < 15; x++) {
+			for (int z = 0; z < 15; z++) {
+				boolean courtyard = x >= 5 && x <= 9 && z >= 5 && z <= 9;
+				boolean border = x == 0 || x == 14 || z == 0 || z == 14;
+				template.place(x, 0, z, courtyard
+						? palette.tiles()
+						: (border ? palette.foundation(x, 0, z) : palette.floor(x, 0, z)));
+			}
+		}
+		for (int y = 1; y <= 5; y++) {
+			for (int x = 0; x < 15; x++) {
+				boolean entrance = zDoorway(x, y, 6, 8, 3);
+				if (!entrance && !(y >= 4 && x <= 3)) {
+					template.place(x, y, 0, palette.wall(x, y, 0));
+				}
+				if (!(y >= 5 && x >= 10)) {
+					template.place(x, y, 14, palette.wall(x, y, 14));
+				}
+			}
+			for (int z = 1; z < 14; z++) {
+				if (!(y >= 4 && z >= 9)) {
+					template.place(0, y, z, palette.wall(0, y, z));
+				}
+				if (!(y >= 5 && z <= 4)) {
+					template.place(14, y, z, palette.wall(14, y, z));
+				}
+			}
+		}
+		for (int[] pillar : new int[][] {{4, 4}, {10, 4}, {4, 10}, {10, 10}}) {
+			template.pillar(pillar[0], pillar[1], 1, 6, palette.polished());
+			template.place(pillar[0], 7, pillar[1], palette.chiseled());
+		}
+		for (int x = 5; x <= 9; x++) {
+			template.place(x, 1, 5, palette.bricks());
+			template.place(x, 1, 9, palette.bricks());
+		}
+		for (int z = 6; z <= 8; z++) {
+			template.place(5, 1, z, palette.bricks());
+			template.place(9, 1, z, palette.bricks());
+		}
+		template.place(7, 1, 7, Blocks.WATER.defaultBlockState());
+		template.placeChest(12, 1, 12, "minecraft:chests/village/village_temple");
+		return template.build();
+	}
+
+	/** A long civic colonnade with a raised central processional walk. */
+	private static byte[] buildColonnadeNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(17, 9, 9);
+
+		for (int x = 0; x < 17; x++) {
+			for (int z = 0; z < 9; z++) {
+				boolean walkway = z >= 3 && z <= 5;
+				if (walkway || x % 4 == 0) {
+					template.place(x, 0, z, walkway ? palette.tiles() : palette.foundation(x, 0, z));
+				}
+			}
+		}
+		for (int x : new int[] {0, 4, 8, 12, 16}) {
+			for (int z : new int[] {1, 7}) {
+				template.pillar(x, z, 1, 6, palette.polished());
+				template.place(x, 7, z, palette.chiseled());
+			}
+		}
+		for (int x = 0; x < 17; x++) {
+			template.placeIfEmpty(x, 8, 1, x % 4 == 0 ? palette.chiseled() : palette.bricks());
+			template.placeIfEmpty(x, 8, 7, x % 4 == 0 ? palette.chiseled() : palette.bricks());
+		}
+		template.place(8, 1, 4, Blocks.AMETHYST_BLOCK.defaultBlockState());
+		return template.build();
+	}
+
+	/** A freestanding ruined gatehouse wall with side towers and broken crenellations. */
+	private static byte[] buildGateRuinNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(15, 10, 7);
+
+		for (int x = 0; x < 15; x++) {
+			for (int z = 0; z < 7; z++) {
+				if (z == 3 || x <= 3 || x >= 11) {
+					template.place(x, 0, z, z == 3 ? palette.tiles() : palette.foundation(x, 0, z));
+				}
+			}
+		}
+		for (int y = 1; y <= 7; y++) {
+			for (int z = 1; z <= 5; z++) {
+				boolean opening = z >= 2 && z <= 4 && y <= 5;
+				if (!opening) {
+					template.place(7, y, z, palette.wall(7, y, z));
+				}
+			}
+		}
+		for (int x : new int[] {2, 12}) {
+			for (int z = 1; z <= 5; z++) {
+				for (int y = 1; y <= (x == 2 ? 8 : 6); y++) {
+					template.place(x, y, z, y == 4 ? palette.chiseled() : palette.wall(x, y, z));
+				}
+			}
+		}
+		for (int z = 1; z <= 5; z++) {
+			template.place(6, 7, z, palette.bricks());
+			template.place(8, 7, z, palette.bricks());
+		}
+		template.place(7, 8, 2, palette.bricks());
+		template.place(7, 8, 3, palette.chiseled());
+		template.place(7, 8, 4, palette.bricks());
+		template.place(7, 9, 3, Blocks.AMETHYST_BLOCK.defaultBlockState());
+		return template.build();
+	}
+
+	/** A stepped ritual court whose raised perimeter makes the center appear sunken. */
+	private static byte[] buildSunkenCourtNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(15, 7, 15);
+		int center = 7;
+
+		for (int x = 0; x < 15; x++) {
+			for (int z = 0; z < 15; z++) {
+				int ring = Math.max(Math.abs(x - center), Math.abs(z - center));
+				if (ring <= 7) {
+					template.place(x, 0, z, ring >= 6 ? palette.foundation(x, 0, z) : palette.floor(x, 0, z));
+				}
+				if (ring >= 5) {
+					template.place(x, 1, z, palette.bricks());
+				}
+				if (ring == 7) {
+					template.place(x, 2, z, palette.polished());
+				}
+			}
+		}
+		for (int[] stair : new int[][] {
+				{7, 0, 3}, {7, 1, 2}, {7, 2, 1},
+				{7, 12, 1}, {7, 13, 2}, {7, 14, 3},
+				{0, 7, 3}, {1, 7, 2}, {2, 7, 1},
+				{12, 7, 1}, {13, 7, 2}, {14, 7, 3}
+		}) {
+			template.placeIfEmpty(stair[0], stair[2], stair[1], palette.tiles());
+		}
+		for (int x = 5; x <= 9; x++) {
+			for (int z = 5; z <= 9; z++) {
+				if (x == 5 || x == 9 || z == 5 || z == 9) {
+					template.place(x, 1, z, palette.polished());
+				}
+			}
+		}
+		template.place(7, 1, 7, Blocks.WATER.defaultBlockState());
+		template.place(7, 2, 7, Blocks.AMETHYST_BLOCK.defaultBlockState());
+		return template.build();
+	}
+
+	/** A shortened, partially collapsed watchtower with an exposed upper chamber. */
+	private static byte[] buildCollapsedWatchtowerNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(13, 11, 13);
+
+		for (int x = 0; x < 13; x++) {
+			for (int z = 0; z < 13; z++) {
+				boolean border = x == 0 || x == 12 || z == 0 || z == 12;
+				boolean floor = x >= 3 && x <= 9 && z >= 3 && z <= 9;
+				if (border || floor) {
+					template.place(x, 0, z, border ? palette.foundation(x, 0, z) : palette.floor(x, 0, z));
+				}
+			}
+		}
+		for (int y = 1; y <= 8; y++) {
+			for (int x = 3; x <= 9; x++) {
+				for (int z = 3; z <= 9; z++) {
+					boolean wall = x == 3 || x == 9 || z == 3 || z == 9;
+					boolean doorway = z == 3 && x >= 5 && x <= 7 && y <= 3;
+					boolean broken = (y >= 6 && x == 9 && z >= 6) || (y >= 7 && z == 9 && x <= 5);
+					if (wall && !doorway && !broken) {
+						template.place(x, y, z, palette.wall(x, y, z));
+					}
+				}
+			}
+		}
+		for (int x = 4; x <= 8; x++) {
+			for (int z = 4; z <= 8; z++) {
+				template.placeIfEmpty(x, 5, z, palette.tiles());
+			}
+		}
+		for (int[] rubble : new int[][] {{9, 10}, {10, 9}, {8, 11}, {11, 8}, {10, 6}}) {
+			template.place(rubble[0], 1, rubble[1], palette.weathered(rubble[0], 1, rubble[1]));
+		}
+		template.placeChest(6, 1, 8, "minecraft:chests/abandoned_mineshaft");
+		template.place(4, 9, 4, Blocks.AMETHYST_BLOCK.defaultBlockState());
+		return template.build();
+	}
+
+	/** A beacon spire whose summit splits into four illuminated prongs. */
+	private static byte[] buildSplitCrownSpireNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(13, 19, 13);
+		int center = 6;
+
+		for (int x = 0; x < 13; x++) {
+			for (int z = 0; z < 13; z++) {
+				int distance = Math.abs(x - center) + Math.abs(z - center);
+				if (distance <= 9) {
+					template.place(x, 0, z, palette.foundation(x, 0, z));
+				}
+				if (distance <= 6) {
+					template.placeIfEmpty(x, 1, z, palette.floor(x, 1, z));
+				}
+			}
+		}
+		for (int y = 2; y <= 13; y++) {
+			int radius = y <= 5 ? 2 : (y <= 9 ? 1 : 0);
+			for (int x = center - radius; x <= center + radius; x++) {
+				for (int z = center - radius; z <= center + radius; z++) {
+					boolean edge = radius == 0 || x == center - radius || x == center + radius
+							|| z == center - radius || z == center + radius;
+					if (edge) {
+						template.place(x, y, z, y % 4 == 1 ? palette.chiseled() : palette.wall(x, y, z));
+					}
+				}
+			}
+		}
+		for (int[] offset : new int[][] {{-2, 0}, {2, 0}, {0, -2}, {0, 2}}) {
+			int x = center + offset[0];
+			int z = center + offset[1];
+			for (int y = 13; y <= 17; y++) {
+				template.place(x, y, z, y == 15 ? palette.chiseled() : palette.polished());
+			}
+			template.place(x, 18, z, Blocks.AMETHYST_BLOCK.defaultBlockState());
+		}
+		template.place(center, 14, center, Blocks.GLOWSTONE.defaultBlockState());
+		template.placeChest(center, 2, center, "minecraft:chests/end_city_treasure");
+		return template.build();
+	}
+
+	/** A ruined semicircular amphitheater with tiered seating and a ritual stage. */
+	private static byte[] buildAmphitheaterNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(21, 9, 21);
+		int centerX = 10;
+		int centerZ = 15;
+
+		for (int x = 0; x < 21; x++) {
+			for (int z = 0; z < 21; z++) {
+				int dx = x - centerX;
+				int dz = z - centerZ;
+				int distanceSquared = dx * dx + dz * dz;
+				boolean semicircle = z <= centerZ && distanceSquared <= 196;
+				if (semicircle) {
+					template.place(x, 0, z, palette.foundation(x, 0, z));
+				}
+				for (int tier = 0; tier < 4; tier++) {
+					int outer = 13 - tier * 2;
+					int inner = outer - 1;
+					if (z <= centerZ && distanceSquared <= outer * outer && distanceSquared >= inner * inner) {
+						template.placeIfEmpty(x, tier + 1, z, tier % 2 == 0 ? palette.tiles() : palette.polished());
+					}
+				}
+			}
+		}
+		for (int x = 5; x <= 15; x++) {
+			for (int z = 14; z <= 18; z++) {
+				template.placeIfEmpty(x, 1, z, palette.tiles());
+			}
+		}
+		for (int[] column : new int[][] {{4, 17}, {7, 19}, {13, 19}, {16, 17}}) {
+			template.placeIfEmpty(column[0], 0, column[1], palette.foundation(column[0], 0, column[1]));
+			template.pillar(column[0], column[1], 1, 6, palette.polished());
+			template.place(column[0], 7, column[1], palette.chiseled());
+		}
+		template.place(10, 2, 17, Blocks.AMETHYST_BLOCK.defaultBlockState());
+		template.place(10, 3, 17, Blocks.GLOWSTONE.defaultBlockState());
+		template.placeChest(3, 1, 15, "minecraft:chests/ancient_city");
+		return template.build();
+	}
+
+	/** A broad ruined keep with corner towers, courtyard, hall, and guarded treasury. */
+	private static byte[] buildRuinedKeepNbt(Palette palette) {
+		TemplateBuilder template = new TemplateBuilder(21, 15, 21);
+
+		for (int x = 0; x < 21; x++) {
+			for (int z = 0; z < 21; z++) {
+				boolean outer = x == 0 || x == 20 || z == 0 || z == 20;
+				boolean tower = (x <= 4 || x >= 16) && (z <= 4 || z >= 16);
+				boolean hall = x >= 6 && x <= 14 && z >= 11 && z <= 18;
+				if (outer || tower || hall) {
+					template.place(x, 0, z, outer || tower
+							? palette.foundation(x, 0, z)
+							: palette.floor(x, 0, z));
+				}
+			}
+		}
+		for (int y = 1; y <= 8; y++) {
+			for (int x = 0; x < 21; x++) {
+				boolean gate = zDoorway(x, y, 8, 12, 5);
+				boolean brokenNorth = y >= 7 && x <= 5;
+				if (!gate && !brokenNorth) {
+					template.place(x, y, 0, palette.wall(x, y, 0));
+				}
+				if (!(y >= 6 && x >= 15)) {
+					template.place(x, y, 20, palette.wall(x, y, 20));
+				}
+			}
+			for (int z = 1; z < 20; z++) {
+				if (!(y >= 7 && z >= 14)) {
+					template.place(0, y, z, palette.wall(0, y, z));
+				}
+				if (!(y >= 6 && z <= 6)) {
+					template.place(20, y, z, palette.wall(20, y, z));
+				}
+			}
+		}
+		for (int[] tower : new int[][] {{2, 2}, {18, 2}, {2, 18}, {18, 18}}) {
+			for (int y = 1; y <= 11; y++) {
+				for (int x = tower[0] - 2; x <= tower[0] + 2; x++) {
+					for (int z = tower[1] - 2; z <= tower[1] + 2; z++) {
+						boolean wall = x == tower[0] - 2 || x == tower[0] + 2
+								|| z == tower[1] - 2 || z == tower[1] + 2;
+						boolean broken = tower[0] == 18 && tower[1] == 18 && y >= 9 && x >= 18;
+						if (wall && !broken) {
+							template.placeIfEmpty(x, y, z, y == 6 ? palette.chiseled() : palette.wall(x, y, z));
+						}
+					}
+				}
+			}
+		}
+		for (int y = 1; y <= 6; y++) {
+			for (int x = 6; x <= 14; x++) {
+				boolean entrance = zDoorway(x, y, 9, 11, 3);
+				if (!entrance) {
+					template.place(x, y, 11, palette.wall(x, y, 11));
+				}
+				if (!(y >= 5 && x <= 8)) {
+					template.place(x, y, 18, palette.wall(x, y, 18));
+				}
+			}
+			for (int z = 12; z < 18; z++) {
+				template.place(6, y, z, palette.wall(6, y, z));
+				if (!(y >= 5 && z >= 16)) {
+					template.place(14, y, z, palette.wall(14, y, z));
+				}
+			}
+		}
+		for (int x = 7; x <= 13; x++) {
+			for (int z = 12; z <= 17; z++) {
+				template.placeIfEmpty(x, 7, z, palette.tiles());
+			}
+		}
+		for (int x = 8; x <= 12; x++) {
+			for (int z = 15; z <= 17; z++) {
+				if (x != 10 || z != 15) {
+					template.place(x, 1, z, palette.polished());
+				}
+			}
+		}
+		template.place(10, 2, 16, Blocks.AMETHYST_BLOCK.defaultBlockState());
+		template.place(10, 3, 16, Blocks.GLOWSTONE.defaultBlockState());
+		template.placeChest(10, 1, 15, "minecraft:chests/end_city_treasure");
+		return template.build();
+	}
+
 	private static boolean zDoorway(int x, int y, int minX, int maxX, int maxY) {
 		return x >= minX && x <= maxX && y <= maxY;
 	}
@@ -1024,14 +2037,14 @@ final class MaterialCairnStructure {
 			int weight,
 			int maxDistance,
 			TerrainAdaptation terrainAdaptation,
-			Function<Palette, byte[]> factory
+			List<StructureVariant> variants
 	) {
 		private StructureDefinition {
 			Objects.requireNonNull(name, "name");
 			Objects.requireNonNull(folder, "folder");
 			Objects.requireNonNull(group, "group");
 			Objects.requireNonNull(terrainAdaptation, "terrainAdaptation");
-			Objects.requireNonNull(factory, "factory");
+			variants = List.copyOf(Objects.requireNonNull(variants, "variants"));
 
 			if (name.isBlank()) {
 				throw new IllegalArgumentException("Structure name cannot be blank");
@@ -1045,42 +2058,82 @@ final class MaterialCairnStructure {
 			if (maxDistance < 1 || maxDistance > 128) {
 				throw new IllegalArgumentException("maxDistance must be between 1 and 128");
 			}
+			if (variants.isEmpty()) {
+				throw new IllegalArgumentException("A structure must define at least one template variant");
+			}
+			if (variants.stream().map(StructureVariant::suffix).distinct().count() != variants.size()) {
+				throw new IllegalArgumentException("Structure variants must use unique suffixes: " + name);
+			}
+		}
+	}
+
+	private record StructureVariant(
+			String suffix,
+			int weight,
+			Function<Palette, byte[]> factory
+	) {
+		private StructureVariant {
+			Objects.requireNonNull(suffix, "suffix");
+			Objects.requireNonNull(factory, "factory");
+
+			if (!suffix.isEmpty() && !suffix.matches("[a-z0-9_/-]+")) {
+				throw new IllegalArgumentException("Invalid structure variant suffix: " + suffix);
+			}
+			if (weight < 1) {
+				throw new IllegalArgumentException("Variant weight must be positive");
+			}
+		}
+
+		private String templateName(String dimensionPath) {
+			return suffix.isEmpty() ? dimensionPath : dimensionPath + "_" + suffix;
+		}
+	}
+
+	private record TemplatePoolEntry(String location, int weight) {
+		private TemplatePoolEntry {
+			Objects.requireNonNull(location, "location");
+			if (location.isBlank()) {
+				throw new IllegalArgumentException("Template location cannot be blank");
+			}
+			if (weight < 1) {
+				throw new IllegalArgumentException("Template pool weight must be positive");
+			}
 		}
 	}
 
 	private record Palette(
-			BlockState stone,
-			BlockState bricks,
-			BlockState polished,
-			BlockState chiseled,
-			BlockState tiles
+			CompoundTag stone,
+			CompoundTag bricks,
+			CompoundTag polished,
+			CompoundTag chiseled,
+			CompoundTag tiles
 	) {
 		private static Palette create(int material) {
 			return new Palette(
-					materialBlock(ParametricMaterialBlocks.STONE, material),
-					materialBlock(ParametricMaterialBlocks.STONE_BRICKS, material),
-					materialBlock(ParametricMaterialBlocks.POLISHED_STONE, material),
-					materialBlock(ParametricMaterialBlocks.CHISELED_STONE, material),
-					materialBlock(ParametricMaterialBlocks.STONE_TILES, material)
+					materialBlock(MaterialShape.STONE, material),
+					materialBlock(MaterialShape.STONE_BRICKS, material),
+					materialBlock(MaterialShape.POLISHED_STONE, material),
+					materialBlock(MaterialShape.CHISELED_STONE, material),
+					materialBlock(MaterialShape.STONE_TILES, material)
 			);
 		}
 
-		private BlockState foundation(int x, int y, int z) {
+		private CompoundTag foundation(int x, int y, int z) {
 			int value = pattern(x, y, z, 11);
 			return value == 0 ? bricks : (value <= 2 ? polished : stone);
 		}
 
-		private BlockState floor(int x, int y, int z) {
+		private CompoundTag floor(int x, int y, int z) {
 			int value = pattern(x, y, z, 13);
 			return value == 0 ? chiseled : (value <= 3 ? polished : tiles);
 		}
 
-		private BlockState wall(int x, int y, int z) {
+		private CompoundTag wall(int x, int y, int z) {
 			int value = pattern(x, y, z, 17);
 			return value == 0 ? chiseled : (value <= 3 ? stone : bricks);
 		}
 
-		private BlockState weathered(int x, int y, int z) {
+		private CompoundTag weathered(int x, int y, int z) {
 			int value = pattern(x, y, z, 9);
 			return value == 0 ? chiseled : (value <= 2 ? stone : bricks);
 		}
@@ -1091,8 +2144,16 @@ final class MaterialCairnStructure {
 			return Math.floorMod(hash, modulus);
 		}
 
-		private static BlockState materialBlock(Block block, int material) {
-			return block.defaultBlockState().setValue(ParametricMaterialBlocks.MAT, material);
+		/**
+		 * Raw palette NBT ({@code Name} only) instead of a live BlockState - the
+		 * per-material blocks aren't registered yet when templates are baked (they get
+		 * registered at world load by the RRE loader).
+		 */
+		private static CompoundTag materialBlock(MaterialShape shape, int material) {
+			CompoundTag tag = new CompoundTag();
+			tag.putString("Name",
+					net.vampirestudios.geogenesis_dimensions.material.MaterialAllocator.shapeBlockId(shape, material).toString());
+			return tag;
 		}
 	}
 
@@ -1120,32 +2181,40 @@ final class MaterialCairnStructure {
 			this.depth = depth;
 		}
 
+		private void place(int x, int y, int z, CompoundTag stateTag) {
+			place(x, y, z, stateTag, null);
+		}
+
 		private void place(int x, int y, int z, BlockState state) {
-			place(x, y, z, state, null);
+			place(x, y, z, StructureNbtWriter.stateTag(state), null);
+		}
+
+		private void placeIfEmpty(int x, int y, int z, CompoundTag stateTag) {
+			Objects.requireNonNull(stateTag, "stateTag");
+			checkBounds(x, y, z);
+			Position position = new Position(x, y, z);
+			blocks.putIfAbsent(position, new StructureNbtWriter.PlacedBlock(x, y, z, stateTag, null));
 		}
 
 		private void placeIfEmpty(int x, int y, int z, BlockState state) {
-			Objects.requireNonNull(state, "state");
-			checkBounds(x, y, z);
-			Position position = new Position(x, y, z);
-			blocks.putIfAbsent(position, new StructureNbtWriter.PlacedBlock(x, y, z, state, null));
+			placeIfEmpty(x, y, z, StructureNbtWriter.stateTag(state));
 		}
 
-		private void pillar(int x, int z, int minY, int maxY, BlockState state) {
+		private void pillar(int x, int z, int minY, int maxY, CompoundTag stateTag) {
 			if (maxY < minY) {
 				throw new IllegalArgumentException("maxY cannot be smaller than minY");
 			}
 			for (int y = minY; y <= maxY; y++) {
-				place(x, y, z, state);
+				place(x, y, z, stateTag);
 			}
 		}
 
-		private void pillarIfEmpty(int x, int z, int minY, int maxY, BlockState state) {
+		private void pillarIfEmpty(int x, int z, int minY, int maxY, CompoundTag stateTag) {
 			if (maxY < minY) {
 				throw new IllegalArgumentException("maxY cannot be smaller than minY");
 			}
 			for (int y = minY; y <= maxY; y++) {
-				placeIfEmpty(x, y, z, state);
+				placeIfEmpty(x, y, z, stateTag);
 			}
 		}
 
@@ -1166,7 +2235,17 @@ final class MaterialCairnStructure {
 				BlockState state,
 				CompoundTag blockEntityData
 		) {
-			Objects.requireNonNull(state, "state");
+			place(x, y, z, StructureNbtWriter.stateTag(state), blockEntityData);
+		}
+
+		private void place(
+				int x,
+				int y,
+				int z,
+				CompoundTag stateTag,
+				CompoundTag blockEntityData
+		) {
+			Objects.requireNonNull(stateTag, "stateTag");
 			checkBounds(x, y, z);
 
 			Position position = new Position(x, y, z);
@@ -1176,7 +2255,7 @@ final class MaterialCairnStructure {
 
 			blocks.put(
 					position,
-					new StructureNbtWriter.PlacedBlock(x, y, z, state, blockEntityData)
+					new StructureNbtWriter.PlacedBlock(x, y, z, stateTag, blockEntityData)
 			);
 		}
 

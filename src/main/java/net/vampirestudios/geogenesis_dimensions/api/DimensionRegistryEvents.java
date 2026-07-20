@@ -4,20 +4,16 @@ import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.EventFactory;
 import net.minecraft.resources.Identifier;
 
+import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.modId;
+
 /**
  * Events related to loading the world's dimension registry.
  */
 public final class DimensionRegistryEvents {
 
-    public static final Identifier EARLY = Identifier.fromNamespaceAndPath(
-            "geogenesis_dimensions",
-            "early"
-    );
+    public static final Identifier EARLY = modId("early");
 
-    public static final Identifier LATE = Identifier.fromNamespaceAndPath(
-            "geogenesis_dimensions",
-            "late"
-    );
+    public static final Identifier LATE = modId("late");
 
     public static final Event<Modify> MODIFY = EventFactory.createWithPhases(
             Modify.class,

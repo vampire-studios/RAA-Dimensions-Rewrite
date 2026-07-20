@@ -4,7 +4,6 @@ import com.mojang.serialization.Codec;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -12,6 +11,8 @@ import net.minecraft.world.level.Level;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+
+import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.modId;
 
 /**
  * World-scoped, persisted portal routing state - lives on the overworld level (an
@@ -34,20 +35,18 @@ import java.util.Map;
  */
 public final class PortalAttachments {
 
-	public static final String MOD_ID = "geogenesis_dimensions";
-
 	/** Fixed arrival point in every generated dimension - a return portal is guaranteed to exist here. */
 	public static final BlockPos DIMENSION_SPAWN_POS = new BlockPos(0, 100, 0);
 
 	private static final AttachmentType<List<ResourceKey<Level>>> PORTAL_TARGETS = AttachmentRegistry.create(
-			Identifier.fromNamespaceAndPath(MOD_ID, "portal_targets"),
+			modId("portal_targets"),
 			(AttachmentRegistry.Builder<List<ResourceKey<Level>>> b) -> b
 					.initializer(List::of)
 					.persistent(Level.RESOURCE_KEY_CODEC.listOf())
 	);
 
 	private static final AttachmentType<Map<ResourceKey<Level>, BlockPos>> RETURN_POSITIONS = AttachmentRegistry.create(
-			Identifier.fromNamespaceAndPath(MOD_ID, "return_positions"),
+			modId("return_positions"),
 			(AttachmentRegistry.Builder<Map<ResourceKey<Level>, BlockPos>> b) -> b
 					.initializer(Map::of)
 					.persistent(Codec.unboundedMap(Level.RESOURCE_KEY_CODEC, BlockPos.CODEC))

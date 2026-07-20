@@ -5,7 +5,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.vampirestudios.geogenesis_dimensions.GeogenesisDimensionsConfig;
-import net.vampirestudios.geogenesis_dimensions.block.ParametricMaterialBlocks;
+import net.vampirestudios.geogenesis_dimensions.block.MaterialShape;
 import net.vampirestudios.packwright.api.RuntimeResourcePack;
 import net.vampirestudios.packwright.assets.blockstates.BlockState;
 import net.vampirestudios.packwright.assets.blockstates.BlockstateTemplates;
@@ -13,12 +13,16 @@ import net.vampirestudios.packwright.assets.blockstates.SimpleModel;
 import net.vampirestudios.packwright.assets.blockstates.Variant;
 import net.vampirestudios.packwright.assets.item.ItemModel;
 import net.vampirestudios.packwright.assets.item.ItemModelDefinition;
-import net.vampirestudios.packwright.assets.item.SelectCase;
-import net.vampirestudios.packwright.assets.item.models.ModelBasic;
-import net.vampirestudios.packwright.assets.item.models.ModelSelect;
-import net.vampirestudios.packwright.assets.item.properties.PropertyComponent;
 import net.vampirestudios.packwright.assets.item.tints.Tint;
+import net.vampirestudios.packwright.assets.lang.Lang;
 import net.vampirestudios.packwright.assets.models.Model;
+import net.vampirestudios.packwright.data.loot.Condition;
+import net.vampirestudios.packwright.data.predicate.BlockPredicate;
+import net.vampirestudios.packwright.data.loot.Entry;
+import net.vampirestudios.packwright.data.loot.LootFunction;
+import net.vampirestudios.packwright.data.loot.LootTable;
+import net.vampirestudios.packwright.data.loot.providers.number.NumberProvider;
+import net.vampirestudios.packwright.data.loot.Pool;
 import net.vampirestudios.packwright.data.recipe.Ingredient;
 import net.vampirestudios.packwright.data.recipe.Ingredients;
 import net.vampirestudios.packwright.data.recipe.Keys;
@@ -29,44 +33,36 @@ import net.vampirestudios.packwright.data.tags.Tag;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.Set;
+
+import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.MOD_ID;
+import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.modId;
 
 /**
- * Claims {@code mat} indices for each generated dimension's materials (4-6 stone,
- * 3-5 wood, and matching leaves per dimension) with independent cursors per block
- * family, so {@code material_stone mat=0}, {@code material_log mat=0}, and
- * {@code material_leaves mat=0} are separate valid materials. It records their tint
- * colors and accumulates the shared
- * parametric blocks' {@code mat=N} blockstate variants across every dimension in the
- * world - one blockstate JSON per shape, flushed once after all dimensions are
- * generated.
+ * Claims material indices for each generated dimension's materials (4-6 stone, 3-5
+ * wood, and matching leaves per dimension) with independent cursors per block family,
+ * rolls their names/colors/texture variants, and bakes one full set of client assets
+ * and data resources <em>per material block id</em>.
  * <p>
- * Stone and leaves also roll a base-texture <i>variant</i> per index (matching
- * RAA-Materials' {@code MaterialTexturePickers} - it picks among {@code stone_1..32}/
- * {@code stone_bricks_1..28}/{@code leaves_1..4}, we copied a smaller subset), so two
- * materials of the same kind differ in both color and pattern, not just color. Wood
- * (planks/log-adjacent shapes) has no texture variety in RAA-Materials either -
- * {@code MaterialTexturePickers.pickBlockTexture} always returns plain
- * {@code oak_planks} for wood - so planks/stairs/etc. here stay single-texture,
- * tint-only, matching that precedent. The one exception is {@code material_log}, which
- * uses a 2-element layered model (wood-grain interior + bark-ring overlay on the end
- * faces, bark on the sides) with two tint indices, ported from RAA-Materials' actual
- * {@code geogen_log.json} model geometry - {@code material_wood} stays a plain
- * all-bark cube_column (RAA-Materials' own {@code buildBarkTintedColumnFamily}, no
- * layering) since that's genuinely how vanilla's own log-vs-wood texturing works.
+ * Ported to RAA-Materials' RRE-based registration rewrite: every material now becomes
+ * real registered blocks ({@code <name>}, {@code <name>_planks}, {@code <name>_wall},
+ * ...) created at world-load time by
+ * {@link net.vampirestudios.geogenesis_dimensions.registry.MaterialRegistryEntries}
+ * from the {@link MaterialRoster} this class fills in. Blockstates, item models, loot
+ * tables, recipes, tags, and lang entries are therefore emitted per real block id -
+ * the old shared-block {@code mat=N} variant accumulation and the
+ * {@code material_index} data-component plumbing are gone.
  * <p>
- * Simple shapes are emitted as {@code mat=N} multipart entries, while shaped blocks
- * such as stairs, slabs, doors, trapdoors, gates, buttons, and pressure plates get
- * full variant tables so their vanilla blockstate properties still pick the right
- * geometry.
+ * Stone and leaves still roll a base-texture <i>variant</i> per material (picking among
+ * {@code stone_1..32}/{@code stone_bricks_1..28}/{@code leaves_1..4}), so two materials
+ * of the same kind differ in both color and pattern, not just color. Wood keeps the
+ * layered log model (wood-grain interior + bark ring, two tint indices) ported from
+ * RAA-Materials' {@code geogen_log.json}.
  */
 public final class MaterialAllocator {
-
-	private static final String MOD_ID = "geogenesis_dimensions";
 
 	private static final int STONE_VARIANT_COUNT = 32;
 	private static final int STONE_BRICKS_VARIANT_COUNT = 28;
@@ -75,94 +71,30 @@ public final class MaterialAllocator {
 	private static final int STONE_TILES_VARIANT_COUNT = 8;
 	private static final int LEAVES_VARIANT_COUNT = 4;
 	private static final int SAPLING_VARIANT_COUNT = 7;
-	private static final float EXTRA_LEAVES_CHANCE = 0.035F;
-	private static final float THIRD_LEAVES_CHANCE = 0.18F;
 
-	private static final Identifier PLANKS_TEXTURE = Identifier.fromNamespaceAndPath(MOD_ID, "block/material/planks");
-	private static final Identifier LOG_SIDE_TEXTURE = Identifier.fromNamespaceAndPath(MOD_ID, "block/material/log_side");
-	private static final Identifier LOG_TOP_TEXTURE = Identifier.fromNamespaceAndPath(MOD_ID, "block/material/log_top");
-	private static final Identifier STRIPPED_LOG_SIDE_TEXTURE = Identifier.fromNamespaceAndPath(MOD_ID, "block/material/stripped_log_side");
-	private static final Identifier STRIPPED_LOG_TOP_TEXTURE = Identifier.fromNamespaceAndPath(MOD_ID, "block/material/stripped_log_top");
-	private static final Identifier DOOR_BOTTOM_TEXTURE = Identifier.fromNamespaceAndPath(MOD_ID, "block/material/door_bottom");
-	private static final Identifier DOOR_TOP_TEXTURE = Identifier.fromNamespaceAndPath(MOD_ID, "block/material/door_top");
-	private static final Identifier DOOR_ITEM_TEXTURE = Identifier.fromNamespaceAndPath(MOD_ID, "item/material/door");
-	private static final Identifier TRAPDOOR_TEXTURE = Identifier.fromNamespaceAndPath(MOD_ID, "block/material/trapdoor");
-
-	private static final Identifier MATERIAL_INDEX_COMPONENT_PATH = Identifier.fromNamespaceAndPath(MOD_ID, "material_index");
-
-	private static final String[] STONE_ADJECTIVES = {
-			"ashen", "auric", "basaltic", "blue", "bone", "crimson", "dusky", "frosted",
-			"glass", "iron", "jade", "lunar", "mottled", "opal", "rust", "silver", "storm", "violet",
-			"ancient", "banded", "brassy", "chalk", "cobalt", "deep", "dry", "ember", "flint",
-			"gilded", "glacial", "grainy", "honey", "lichen", "marbled", "moonlit", "ochre",
-			"pearl", "porous", "rimed", "smoky", "speckled", "sunken", "veined", "weathered"
-	};
-	private static final String[] STONE_NOUNS = {
-			"andesite", "basalt", "chert", "dolomite", "gneiss", "granite", "marble", "quartzite",
-			"schist", "serpentine", "shale", "slate", "soapstone", "syenite", "travertine", "tuff",
-			"arkose", "breccia", "calcite", "chalkstone", "diorite", "felsite", "flint",
-			"greenstone", "hornfels", "limestone", "mudstone", "obsidian", "pegmatite",
-			"porphyry", "pumice", "siltstone", "stone", "wacke", "feldspar", "mica", "hematite",
-			"magnetite", "malachite", "azurite", "barite", "gypsum", "fluorite", "apatite",
-			"olivine", "pyrite", "galena", "cinnabar", "orpiment", "realgar", "phyllite"
-	};
-	private static final String[] RAA_STONE_CORES = {
-			"gran", "dral", "karn", "morth", "vulk", "thaur", "brun", "eld", "skarn",
-			"uln", "rav", "grom", "marn", "kaur", "dusk", "solm"
-	};
-	private static final String[] RAA_STONE_SUFFIXES = {
-			"ite", "stone", "rock", "ar", "on", "olith", "en", "marble", "slate",
-			"schist", "shale", "flint", "gneiss"
-	};
-	private static final String[] WOOD_ADJECTIVES = {
-			"amber", "ashen", "cinder", "copper", "duskwoven", "frost", "golden", "hollow",
-			"ivory", "night", "sun", "thorn", "briar", "brindle", "candle", "cedarheart",
-			"deepwood", "drift", "elder", "foxglove", "ghost", "hearth", "honey", "ironbark",
-			"lantern", "mire", "moss", "moon", "rain", "raven", "rootbound", "sable",
-			"shiver", "silk", "smoke", "spire", "star", "storm", "tangle", "veil", "winter"
-	};
-	private static final String[] WOOD_NOUNS = {
-			"cedar", "cypress", "elder", "elm", "hemlock", "laurel", "linden", "mahogany",
-			"maple", "myrtle", "pine", "rowan", "spruce", "willow", "witchwood", "yew",
-			"alder", "ash", "beech", "birch", "chestnut", "dogwood", "fir", "hawthorn",
-			"hazel", "hornbeam", "juniper", "larch", "locust", "oak", "olive", "poplar",
-			"redwood", "sequoia", "sycamore", "tamarack", "walnut", "wychwood"
-	};
-	private static final String[] RAA_WOOD_CORES = {
-			"querc", "betul", "pice", "abies", "laric", "pin", "salix", "acac", "ulmus",
-			"juglan", "coryl", "acer", "tilia", "cedr", "mahog", "bambu", "mangr",
-			"cherri", "dark_oak", "baoba", "teak", "ironwood"
-	};
-	private static final String[] RAA_WOOD_SUFFIXES = {
-			"wood", "bark", "heartwood", "timber", "plank", "lumber", "grain"
-	};
-	private static final String[] LEAVES_ADJECTIVES = {
-			"autumn", "bright", "crimson", "deep", "ember", "frost", "glimmer", "jade",
-			"moon", "pale", "shadow", "silver", "spring", "storm", "sunlit", "verdant",
-			"amber", "blooming", "breezy", "copper", "dappled", "dew", "dusky", "fern",
-			"golden", "honey", "lantern", "lush", "misted", "moss", "rain", "rose",
-			"sage", "shimmer", "soft", "star", "summer", "twilight", "wild", "winter"
-	};
-	private static final String[] LEAVES_NOUNS = {
-			"boughs", "canopy", "fronds", "garland", "grove", "needles", "sprays", "thicket",
-			"bloom", "branches", "bristles", "crown", "fans", "foliage", "leafage", "needletufts",
-			"plumes", "sprigs", "tendrils", "tufts", "veils", "whorls"
-	};
+	private static final Identifier PLANKS_TEXTURE = modId("block/material/planks");
+	private static final Identifier LOG_SIDE_TEXTURE = modId("block/material/log_side");
+	private static final Identifier LOG_TOP_TEXTURE = modId("block/material/log_top");
+	private static final Identifier STRIPPED_LOG_SIDE_TEXTURE = modId("block/material/stripped_log_side");
+	private static final Identifier STRIPPED_LOG_TOP_TEXTURE = modId("block/material/stripped_log_top");
+	private static final Identifier DOOR_BOTTOM_TEXTURE = modId("block/material/door_bottom");
+	private static final Identifier DOOR_TOP_TEXTURE = modId("block/material/door_top");
+	private static final Identifier DOOR_ITEM_TEXTURE = modId("item/material/door");
+	private static final Identifier TRAPDOOR_TEXTURE = modId("block/material/trapdoor");
 
 	private static int stoneCursor;
 	private static int woodCursor;
 	private static int leavesCursor;
-	private static final Map<String, BlockState> BLOCK_STATES = new HashMap<>();
-	private static final Map<String, Variant> VARIANT_STATES = new HashMap<>();
-	private static final Map<String, ModelSelect> ITEM_SELECTS = new HashMap<>();
 	private static final Map<ResourceKey<Level>, MaterialAssignment> DIMENSION_MATERIALS = new HashMap<>();
-	private static final int MAX_MATERIAL_NAME_REROLLS = 512;
-	private static final Set<String> USED_MATERIAL_MODEL_NAMES = new HashSet<>();
+	private static final Map<Integer, String> STONE_MODEL_NAMES = new HashMap<>();
 	private static final Map<Integer, String> WOOD_MODEL_NAMES = new HashMap<>();
+	private static final Map<Integer, String> LEAVES_MODEL_NAMES = new HashMap<>();
 	private static final Map<Integer, String> STONE_DISPLAY_NAMES = new HashMap<>();
 	private static final Map<Integer, String> WOOD_DISPLAY_NAMES = new HashMap<>();
 	private static final Map<Integer, String> LEAVES_DISPLAY_NAMES = new HashMap<>();
 	private static final Map<Integer, Integer> PRIMARY_LEAVES_BY_WOOD = new HashMap<>();
+	/** Accumulated across every dimension in the world, flushed once via {@link #flushWorldResources}. */
+	private static final Map<Identifier, List<Identifier>> TAG_VALUES = new LinkedHashMap<>();
 
 	private MaterialAllocator() {}
 
@@ -171,70 +103,48 @@ public final class MaterialAllocator {
 		stoneCursor = 0;
 		woodCursor = 0;
 		leavesCursor = 0;
-		BLOCK_STATES.clear();
-		VARIANT_STATES.clear();
-		ITEM_SELECTS.clear();
 		DIMENSION_MATERIALS.clear();
-		USED_MATERIAL_MODEL_NAMES.clear();
+		MaterialNames.reset();
+		STONE_MODEL_NAMES.clear();
 		WOOD_MODEL_NAMES.clear();
+		LEAVES_MODEL_NAMES.clear();
 		STONE_DISPLAY_NAMES.clear();
 		WOOD_DISPLAY_NAMES.clear();
 		LEAVES_DISPLAY_NAMES.clear();
 		PRIMARY_LEAVES_BY_WOOD.clear();
+		TAG_VALUES.clear();
 		MaterialColorTable.clear();
-		ParametricMaterialBlocks.clearDefaultMaterialIndices();
+		MaterialRoster.clear();
 	}
 
-	/** Claims material indices, rolls their colors/texture variants from {@code r}, and writes blockstate variants into {@code pack}. */
-	public static MaterialAssignment allocate(RuntimeResourcePack pack, Random r) {
-		return allocate(pack, pack, r);
-	}
-
-	/** Claims material indices, writing client assets to {@code assetPack} and data resources such as recipes to {@code dataPack}. */
-	public static MaterialAssignment allocate(RuntimeResourcePack assetPack, RuntimeResourcePack dataPack, Random r) {
+	/** Claims material indices, rolls their colors/texture variants from {@code r}, and bakes all per-block resources. */
+	public static MaterialAssignment allocate(RuntimeResourcePack assetPack, RuntimeResourcePack dataPack, Random r, Lang lang) {
 		GeogenesisDimensionsConfig.MaterialSettings config = GeogenesisDimensionsConfig.active().materialSettings();
 		int stoneCount = config.rollStoneCount(r);
 		int woodCount = config.rollWoodCount(r);
 		MaterialColors.DimensionPalette palette = MaterialColors.dimensionPalette(r);
-		addCommonStoneTags(dataPack);
-		addCommonWoodTags(dataPack);
 
 		int[] stone = claimStone(stoneCount);
 		int[] wood = claimWood(woodCount);
 		int[][] leavesByWood = claimLeavesByWood(r, woodCount);
 		int[] leaves = flatten(leavesByWood);
 
-		for (int i = 0; i < stone.length; i++) bakeStone(assetPack, dataPack, r, stone[i], palette, i, stone.length);
-		for (int i = 0; i < wood.length; i++) bakeWood(assetPack, dataPack, r, wood[i], palette, i, wood.length);
+		for (int i = 0; i < stone.length; i++) {
+			bakeStone(assetPack, dataPack, lang, r, stone[i], palette, i, stone.length);
+		}
 		for (int woodOrdinal = 0; woodOrdinal < wood.length; woodOrdinal++) {
+			int woodIdx = wood[woodOrdinal];
 			int[] woodLeaves = leavesByWood[woodOrdinal];
+			bakeWood(assetPack, dataPack, lang, r, woodIdx, palette, woodOrdinal, wood.length, woodLeaves[0]);
 			for (int leafOrdinal = 0; leafOrdinal < woodLeaves.length; leafOrdinal++) {
-				bakeLeaves(assetPack, r, wood[woodOrdinal], woodLeaves[leafOrdinal], palette, leafOrdinal, woodLeaves.length);
+				bakeLeaves(assetPack, dataPack, lang, r, woodIdx, woodLeaves[leafOrdinal], palette, leafOrdinal, woodLeaves.length);
 			}
-			PRIMARY_LEAVES_BY_WOOD.put(wood[woodOrdinal], woodLeaves[0]);
-			MaterialColorTable.putWoodLeaves(wood[woodOrdinal], MaterialColorTable.leavesColor(woodLeaves[0]));
-			bakeSapling(assetPack, r, wood[woodOrdinal]);
+			PRIMARY_LEAVES_BY_WOOD.put(woodIdx, woodLeaves[0]);
+			MaterialColorTable.putWoodLeaves(woodIdx, MaterialColorTable.leavesColor(woodLeaves[0]));
+			bakeSapling(assetPack, dataPack, lang, r, woodIdx);
 		}
 
 		return new MaterialAssignment(stone, wood, leaves, leavesByWood);
-	}
-
-	public static String displayNameFor(String shapeId, int index) {
-		String base = switch (materialFamily(shapeId)) {
-			case STONE -> STONE_DISPLAY_NAMES.get(index);
-			case WOOD -> WOOD_DISPLAY_NAMES.get(index);
-			case LEAVES -> LEAVES_DISPLAY_NAMES.get(index);
-		};
-		if (base == null) return null;
-		return base + " " + formDisplayName(shapeId);
-	}
-
-	public static int[] knownStoneIndices() {
-		return sortedKeys(STONE_DISPLAY_NAMES);
-	}
-
-	public static int[] knownWoodIndices() {
-		return sortedKeys(WOOD_DISPLAY_NAMES);
 	}
 
 	public static void record(ResourceKey<Level> dimension, MaterialAssignment assignment) {
@@ -249,252 +159,36 @@ public final class MaterialAllocator {
 		return PRIMARY_LEAVES_BY_WOOD.getOrDefault(woodIndex, woodIndex);
 	}
 
-	private static int[] sortedKeys(Map<Integer, String> names) {
-		return names.keySet().stream().mapToInt(Integer::intValue).sorted().toArray();
+	/** The registered block id for the given shape of the material at {@code index} (family-local index). */
+	public static Identifier shapeBlockId(MaterialShape shape, int index) {
+		String name = switch (shape.family()) {
+			case STONE -> STONE_MODEL_NAMES.get(index);
+			case WOOD -> WOOD_MODEL_NAMES.get(index);
+			case LEAVES -> LEAVES_MODEL_NAMES.get(index);
+		};
+		if (name == null) {
+			throw new IllegalStateException("No " + shape.family() + " material allocated for index " + index);
+		}
+		return shape.blockId(name);
+	}
+
+	public static Identifier stoneBlockId(int index) {
+		return shapeBlockId(MaterialShape.STONE, index);
+	}
+
+	public static Identifier logBlockId(int index) {
+		return shapeBlockId(MaterialShape.LOG, index);
+	}
+
+	public static Identifier leavesBlockId(int index) {
+		return shapeBlockId(MaterialShape.LEAVES, index);
 	}
 
 	/** Call once, after every dimension in the world has been generated. */
-	public static void flushBlockStates(RuntimeResourcePack pack) {
-		for (Map.Entry<String, Variant> entry : VARIANT_STATES.entrySet()) {
-			pack.addBlockState(BlockState.state(entry.getValue()), Identifier.fromNamespaceAndPath(MOD_ID, entry.getKey()));
+	public static void flushWorldResources(RuntimeResourcePack dataPack) {
+		for (Map.Entry<Identifier, List<Identifier>> entry : TAG_VALUES.entrySet()) {
+			dataPack.addTag(entry.getKey(), Tag.of(entry.getValue().toArray(Identifier[]::new)));
 		}
-		for (Map.Entry<String, BlockState> entry : BLOCK_STATES.entrySet()) {
-			pack.addBlockState(entry.getValue(), Identifier.fromNamespaceAndPath(MOD_ID, entry.getKey()));
-		}
-		for (Map.Entry<String, ModelSelect> entry : ITEM_SELECTS.entrySet()) {
-			pack.addItemModelInfo(new ItemModelDefinition(entry.getValue()), Identifier.fromNamespaceAndPath(MOD_ID, entry.getKey()));
-		}
-	}
-
-	public static void generateFallbackClientResources(RuntimeResourcePack pack) {
-		Identifier stone = fallbackCube(pack, "material_stone", Identifier.withDefaultNamespace("block/stone"));
-		Identifier stoneBricks = fallbackCube(pack, "material_stone_bricks", Identifier.withDefaultNamespace("block/stone_bricks"));
-		Identifier polishedStone = fallbackCube(pack, "material_polished_stone", Identifier.withDefaultNamespace("block/polished_andesite"));
-		Identifier chiseledStone = fallbackCube(pack, "material_chiseled_stone", Identifier.withDefaultNamespace("block/chiseled_stone_bricks"));
-		Identifier stoneTiles = fallbackCube(pack, "material_stone_tiles", Identifier.withDefaultNamespace("block/stone_bricks"));
-		Identifier log = fallbackColumn(pack, "material_log", Identifier.withDefaultNamespace("block/oak_log"), Identifier.withDefaultNamespace("block/oak_log_top"));
-		Identifier strippedLog = fallbackColumn(pack, "material_stripped_log", Identifier.withDefaultNamespace("block/stripped_oak_log"), Identifier.withDefaultNamespace("block/stripped_oak_log_top"));
-		Identifier wood = fallbackColumn(pack, "material_wood", Identifier.withDefaultNamespace("block/oak_log"), Identifier.withDefaultNamespace("block/oak_log"));
-		Identifier strippedWood = fallbackColumn(pack, "material_stripped_wood", Identifier.withDefaultNamespace("block/stripped_oak_log"), Identifier.withDefaultNamespace("block/stripped_oak_log"));
-		Identifier planks = fallbackCube(pack, "material_planks", Identifier.withDefaultNamespace("block/oak_planks"));
-		Identifier leaves = fallbackCube(pack, "material_leaves", Identifier.withDefaultNamespace("block/oak_leaves"));
-		Identifier sapling = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_sapling_fallback");
-		pack.addModel(Model.cross(Identifier.withDefaultNamespace("block/oak_sapling")), sapling);
-
-		Identifier stoneWallPost = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_stone_wall_fallback_post");
-		Identifier stoneWallSide = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_stone_wall_fallback_side");
-		Identifier stoneWallSideTall = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_stone_wall_fallback_side_tall");
-		Identifier stoneBrickWallPost = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_stone_brick_wall_fallback_post");
-		Identifier stoneBrickWallSide = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_stone_brick_wall_fallback_side");
-		Identifier stoneBrickWallSideTall = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_stone_brick_wall_fallback_side_tall");
-		Identifier polishedWallPost = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_polished_stone_wall_fallback_post");
-		Identifier polishedWallSide = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_polished_stone_wall_fallback_side");
-		Identifier polishedWallSideTall = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_polished_stone_wall_fallback_side_tall");
-		addWallModels(pack, stoneWallPost, stoneWallSide, stoneWallSideTall, Identifier.fromNamespaceAndPath(MOD_ID, "block/material_stone_wall_fallback_inventory"), Identifier.withDefaultNamespace("block/stone"));
-		addWallModels(pack, stoneBrickWallPost, stoneBrickWallSide, stoneBrickWallSideTall, Identifier.fromNamespaceAndPath(MOD_ID, "block/material_stone_brick_wall_fallback_inventory"), Identifier.withDefaultNamespace("block/stone_bricks"));
-		addWallModels(pack, polishedWallPost, polishedWallSide, polishedWallSideTall, Identifier.fromNamespaceAndPath(MOD_ID, "block/material_polished_stone_wall_fallback_inventory"), Identifier.withDefaultNamespace("block/polished_andesite"));
-
-		Identifier stoneStairs = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_stone_stairs_fallback");
-		Identifier stoneStairsInner = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_stone_stairs_fallback_inner");
-		Identifier stoneStairsOuter = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_stone_stairs_fallback_outer");
-		Identifier polishedStairs = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_polished_stone_stairs_fallback");
-		Identifier polishedStairsInner = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_polished_stone_stairs_fallback_inner");
-		Identifier polishedStairsOuter = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_polished_stone_stairs_fallback_outer");
-		Identifier woodStairs = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_stairs_fallback");
-		Identifier woodStairsInner = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_stairs_fallback_inner");
-		Identifier woodStairsOuter = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_stairs_fallback_outer");
-		addStairModels(pack, stoneStairs, stoneStairsInner, stoneStairsOuter, Identifier.withDefaultNamespace("block/stone_bricks"));
-		addStairModels(pack, polishedStairs, polishedStairsInner, polishedStairsOuter, Identifier.withDefaultNamespace("block/polished_andesite"));
-		addStairModels(pack, woodStairs, woodStairsInner, woodStairsOuter, Identifier.withDefaultNamespace("block/oak_planks"));
-
-		Identifier stoneSlab = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_stone_slab_fallback");
-		Identifier stoneSlabTop = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_stone_slab_fallback_top");
-		Identifier polishedSlab = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_polished_stone_slab_fallback");
-		Identifier polishedSlabTop = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_polished_stone_slab_fallback_top");
-		Identifier woodSlab = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_slab_fallback");
-		Identifier woodSlabTop = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_slab_fallback_top");
-		addSlabModels(pack, stoneSlab, stoneSlabTop, Identifier.withDefaultNamespace("block/stone_bricks"));
-		addSlabModels(pack, polishedSlab, polishedSlabTop, Identifier.withDefaultNamespace("block/polished_andesite"));
-		addSlabModels(pack, woodSlab, woodSlabTop, Identifier.withDefaultNamespace("block/oak_planks"));
-
-		Identifier fencePost = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_fence_fallback_post");
-		Identifier fenceSide = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_fence_fallback_side");
-		Identifier fenceInventory = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_fence_fallback_inventory");
-		addFenceModels(pack, fencePost, fenceSide, fenceInventory, Identifier.withDefaultNamespace("block/oak_planks"));
-		Identifier gate = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_fence_gate_fallback");
-		Identifier gateOpen = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_fence_gate_fallback_open");
-		Identifier gateWall = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_fence_gate_fallback_wall");
-		Identifier gateWallOpen = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_fence_gate_fallback_wall_open");
-		addFenceGateModels(pack, gate, gateOpen, gateWall, gateWallOpen, Identifier.withDefaultNamespace("block/oak_planks"));
-		Identifier trapdoorBottom = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_trapdoor_fallback_bottom");
-		Identifier trapdoorTop = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_trapdoor_fallback_top");
-		Identifier trapdoorOpen = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_trapdoor_fallback_open");
-		addTrapdoorModels(pack, trapdoorBottom, trapdoorTop, trapdoorOpen, Identifier.withDefaultNamespace("block/oak_trapdoor"));
-		Identifier button = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_button_fallback");
-		Identifier buttonPressed = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_button_fallback_pressed");
-		Identifier buttonInventory = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_button_fallback_inventory");
-		addButtonModels(pack, button, buttonPressed, buttonInventory, Identifier.withDefaultNamespace("block/oak_planks"));
-		Identifier pressurePlate = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_pressure_plate_fallback");
-		Identifier pressurePlateDown = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_pressure_plate_fallback_down");
-		addPressurePlateModels(pack, pressurePlate, pressurePlateDown, Identifier.withDefaultNamespace("block/oak_planks"));
-
-		Identifier doorBottomLeft = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_door_fallback_bottom_left");
-		Identifier doorBottomLeftOpen = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_door_fallback_bottom_left_open");
-		Identifier doorBottomRight = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_door_fallback_bottom_right");
-		Identifier doorBottomRightOpen = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_door_fallback_bottom_right_open");
-		Identifier doorTopLeft = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_door_fallback_top_left");
-		Identifier doorTopLeftOpen = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_door_fallback_top_left_open");
-		Identifier doorTopRight = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_door_fallback_top_right");
-		Identifier doorTopRightOpen = Identifier.fromNamespaceAndPath(MOD_ID, "block/material_door_fallback_top_right_open");
-		addDoorModels(pack, doorBottomLeft, doorBottomLeftOpen, doorBottomRight, doorBottomRightOpen,
-				doorTopLeft, doorTopLeftOpen, doorTopRight, doorTopRightOpen,
-				Identifier.withDefaultNamespace("block/oak_door_bottom"), Identifier.withDefaultNamespace("block/oak_door_top"));
-
-		Variant stoneVariant = BlockState.variant();
-		Variant stoneBricksVariant = BlockState.variant();
-		Variant polishedVariant = BlockState.variant();
-		Variant chiseledVariant = BlockState.variant();
-		Variant tilesVariant = BlockState.variant();
-		Variant logVariant = BlockState.variant();
-		Variant strippedLogVariant = BlockState.variant();
-		Variant woodVariant = BlockState.variant();
-		Variant strippedWoodVariant = BlockState.variant();
-		Variant planksVariant = BlockState.variant();
-		Variant leavesVariant = BlockState.variant();
-		Variant saplingVariant = BlockState.variant();
-		Variant stoneStairsVariant = BlockState.variant();
-		Variant polishedStairsVariant = BlockState.variant();
-		Variant woodStairsVariant = BlockState.variant();
-		Variant stoneSlabVariant = BlockState.variant();
-		Variant polishedSlabVariant = BlockState.variant();
-		Variant woodSlabVariant = BlockState.variant();
-		Variant gateVariant = BlockState.variant();
-		Variant trapdoorVariant = BlockState.variant();
-		Variant buttonVariant = BlockState.variant();
-		Variant pressurePlateVariant = BlockState.variant();
-		Variant doorVariant = BlockState.variant();
-		BlockState stoneWallState = BlockState.state();
-		BlockState stoneBrickWallState = BlockState.state();
-		BlockState polishedWallState = BlockState.state();
-		BlockState fenceState = BlockState.state();
-
-		for (int mat = 0; mat <= ParametricMaterialBlocks.MAX_MATERIAL_INDEX; mat++) {
-			addVariant(stoneVariant, mat, stone);
-			addVariant(stoneBricksVariant, mat, stoneBricks);
-			addVariant(polishedVariant, mat, polishedStone);
-			addVariant(chiseledVariant, mat, chiseledStone);
-			addVariant(tilesVariant, mat, stoneTiles);
-			addPillarVariant(logVariant, mat, log);
-			addPillarVariant(strippedLogVariant, mat, strippedLog);
-			addPillarVariant(woodVariant, mat, wood);
-			addPillarVariant(strippedWoodVariant, mat, strippedWood);
-			addVariant(planksVariant, mat, planks);
-			addVariant(leavesVariant, mat, leaves);
-			addVariant(saplingVariant, mat, sapling);
-			addStairVariants(stoneStairsVariant, mat, stoneStairs, stoneStairsInner, stoneStairsOuter);
-			addStairVariants(polishedStairsVariant, mat, polishedStairs, polishedStairsInner, polishedStairsOuter);
-			addStairVariants(woodStairsVariant, mat, woodStairs, woodStairsInner, woodStairsOuter);
-			BlockstateTemplates.addSlab(stoneSlabVariant, Map.of("mat", mat), BlockState.model(stoneSlab), BlockState.model(stoneSlabTop), BlockState.model(stoneBricks));
-			BlockstateTemplates.addSlab(polishedSlabVariant, Map.of("mat", mat), BlockState.model(polishedSlab), BlockState.model(polishedSlabTop), BlockState.model(polishedStone));
-			BlockstateTemplates.addSlab(woodSlabVariant, Map.of("mat", mat), BlockState.model(woodSlab), BlockState.model(woodSlabTop), BlockState.model(planks));
-			addWallParts(stoneWallState, Map.of("mat", mat), stoneWallPost, stoneWallSide, stoneWallSideTall);
-			addWallParts(stoneBrickWallState, Map.of("mat", mat), stoneBrickWallPost, stoneBrickWallSide, stoneBrickWallSideTall);
-			addWallParts(polishedWallState, Map.of("mat", mat), polishedWallPost, polishedWallSide, polishedWallSideTall);
-			addFenceParts(fenceState, Map.of("mat", mat), fencePost, fenceSide);
-			addFenceGateVariants(gateVariant, mat, gate, gateOpen, gateWall, gateWallOpen);
-			addTrapdoorVariants(trapdoorVariant, mat, trapdoorBottom, trapdoorTop, trapdoorOpen);
-			addButtonVariants(buttonVariant, mat, button, buttonPressed);
-			addPressurePlateVariants(pressurePlateVariant, mat, pressurePlate, pressurePlateDown);
-			addDoorVariants(doorVariant, mat, doorBottomLeft, doorBottomLeftOpen, doorBottomRight, doorBottomRightOpen,
-					doorTopLeft, doorTopLeftOpen, doorTopRight, doorTopRightOpen);
-		}
-
-		addFallbackBlockState(pack, "material_stone", stoneVariant);
-		addFallbackBlockState(pack, "material_stone_bricks", stoneBricksVariant);
-		addFallbackBlockState(pack, "material_polished_stone", polishedVariant);
-		addFallbackBlockState(pack, "material_chiseled_stone", chiseledVariant);
-		addFallbackBlockState(pack, "material_stone_tiles", tilesVariant);
-		addFallbackBlockState(pack, "material_log", logVariant);
-		addFallbackBlockState(pack, "material_stripped_log", strippedLogVariant);
-		addFallbackBlockState(pack, "material_wood", woodVariant);
-		addFallbackBlockState(pack, "material_stripped_wood", strippedWoodVariant);
-		addFallbackBlockState(pack, "material_planks", planksVariant);
-		addFallbackBlockState(pack, "material_leaves", leavesVariant);
-		addFallbackBlockState(pack, "material_sapling", saplingVariant);
-		addFallbackBlockState(pack, "material_stone_stairs", stoneStairsVariant);
-		addFallbackBlockState(pack, "material_polished_stone_stairs", polishedStairsVariant);
-		addFallbackBlockState(pack, "material_stairs", woodStairsVariant);
-		addFallbackBlockState(pack, "material_stone_slab", stoneSlabVariant);
-		addFallbackBlockState(pack, "material_polished_stone_slab", polishedSlabVariant);
-		addFallbackBlockState(pack, "material_slab", woodSlabVariant);
-		pack.addBlockState(stoneWallState, Identifier.fromNamespaceAndPath(MOD_ID, "material_stone_wall"));
-		pack.addBlockState(stoneBrickWallState, Identifier.fromNamespaceAndPath(MOD_ID, "material_stone_brick_wall"));
-		pack.addBlockState(polishedWallState, Identifier.fromNamespaceAndPath(MOD_ID, "material_polished_stone_wall"));
-		pack.addBlockState(fenceState, Identifier.fromNamespaceAndPath(MOD_ID, "material_fence"));
-		addFallbackBlockState(pack, "material_fence_gate", gateVariant);
-		addFallbackBlockState(pack, "material_door", doorVariant);
-		addFallbackBlockState(pack, "material_trapdoor", trapdoorVariant);
-		addFallbackBlockState(pack, "material_button", buttonVariant);
-		addFallbackBlockState(pack, "material_pressure_plate", pressurePlateVariant);
-
-		addFallbackItem(pack, "material_stone", stone);
-		addFallbackItem(pack, "material_stone_wall", Identifier.fromNamespaceAndPath(MOD_ID, "block/material_stone_wall_fallback_inventory"));
-		addFallbackItem(pack, "material_stone_bricks", stoneBricks);
-		addFallbackItem(pack, "material_stone_stairs", stoneStairs);
-		addFallbackItem(pack, "material_stone_slab", stoneSlab);
-		addFallbackItem(pack, "material_stone_brick_wall", Identifier.fromNamespaceAndPath(MOD_ID, "block/material_stone_brick_wall_fallback_inventory"));
-		addFallbackItem(pack, "material_polished_stone", polishedStone);
-		addFallbackItem(pack, "material_polished_stone_stairs", polishedStairs);
-		addFallbackItem(pack, "material_polished_stone_slab", polishedSlab);
-		addFallbackItem(pack, "material_polished_stone_wall", Identifier.fromNamespaceAndPath(MOD_ID, "block/material_polished_stone_wall_fallback_inventory"));
-		addFallbackItem(pack, "material_chiseled_stone", chiseledStone);
-		addFallbackItem(pack, "material_stone_tiles", stoneTiles);
-		addFallbackItem(pack, "material_log", log);
-		addFallbackItem(pack, "material_stripped_log", strippedLog);
-		addFallbackItem(pack, "material_wood", wood);
-		addFallbackItem(pack, "material_stripped_wood", strippedWood);
-		addFallbackItem(pack, "material_planks", planks);
-		addFallbackItem(pack, "material_stairs", woodStairs);
-		addFallbackItem(pack, "material_slab", woodSlab);
-		addFallbackItem(pack, "material_fence", fenceInventory);
-		addFallbackItem(pack, "material_fence_gate", gate);
-		addFallbackItem(pack, "material_door", Identifier.withDefaultNamespace("item/oak_door"));
-		addFallbackItem(pack, "material_trapdoor", trapdoorBottom);
-		addFallbackItem(pack, "material_button", buttonInventory);
-		addFallbackItem(pack, "material_pressure_plate", pressurePlate);
-		addFallbackItem(pack, "material_leaves", leaves);
-		addFallbackItem(pack, "material_sapling", sapling);
-	}
-
-	private static Identifier fallbackCube(RuntimeResourcePack pack, String shapeId, Identifier texture) {
-		Identifier model = Identifier.fromNamespaceAndPath(MOD_ID, "block/" + shapeId + "_fallback");
-		pack.addModel(Model.cubeAll(texture), model);
-		return model;
-	}
-
-	private static Identifier fallbackColumn(RuntimeResourcePack pack, String shapeId, Identifier side, Identifier top) {
-		Identifier model = Identifier.fromNamespaceAndPath(MOD_ID, "block/" + shapeId + "_fallback");
-		pack.addModel(Model.cubeColumn(side, top), model);
-		return model;
-	}
-
-	private static void addVariant(Variant variant, int mat, Identifier model) {
-		variant.put("mat", mat, BlockState.model(model));
-	}
-
-	private static void addPillarVariant(Variant variant, int mat, Identifier model) {
-		variant.put(Map.of("mat", mat, "axis", "y"), BlockState.model(model));
-		variant.put(Map.of("mat", mat, "axis", "x"), BlockState.model(model).x(90).y(90));
-		variant.put(Map.of("mat", mat, "axis", "z"), BlockState.model(model).x(90));
-	}
-
-	private static void addFallbackBlockState(RuntimeResourcePack pack, String id, Variant variant) {
-		pack.addBlockState(BlockState.state(variant), Identifier.fromNamespaceAndPath(MOD_ID, id));
-	}
-
-	private static void addFallbackItem(RuntimeResourcePack pack, String id, Identifier model) {
-		pack.addModel(Model.model(model), Identifier.fromNamespaceAndPath(MOD_ID, "item/" + id));
-		pack.addItemModelInfo(new ItemModelDefinition(ItemModel.model(model)), Identifier.fromNamespaceAndPath(MOD_ID, id));
 	}
 
 	private static int[] claimStone(int count) {
@@ -518,19 +212,9 @@ public final class MaterialAllocator {
 	private static int[][] claimLeavesByWood(Random random, int woodCount) {
 		int[][] out = new int[woodCount][];
 		for (int i = 0; i < woodCount; i++) {
-			out[i] = claimLeaves(rollLeafVariantCount(random));
+			out[i] = claimLeaves(GeogenesisDimensionsConfig.MAX_LEAF_VARIANTS_PER_WOOD);
 		}
 		return out;
-	}
-
-	private static int rollLeafVariantCount(Random random) {
-		return GeogenesisDimensionsConfig.MAX_LEAF_VARIANTS_PER_WOOD;
-		/*
-		if (random.nextFloat() >= EXTRA_LEAVES_CHANCE) {
-			return 1;
-		}
-		return random.nextFloat() < THIRD_LEAVES_CHANCE ? 3 : 2;
-		*/
 	}
 
 	private static int[] flatten(int[][] groups) {
@@ -555,12 +239,18 @@ public final class MaterialAllocator {
 		return out;
 	}
 
-	private static void bakeStone(RuntimeResourcePack assetPack, RuntimeResourcePack dataPack, Random r, int idx,
-								  MaterialColors.DimensionPalette palette, int ordinal, int count) {
+	// ---------------------------------------------------------------------
+	// Per-material baking
+	// ---------------------------------------------------------------------
+
+	private static void bakeStone(RuntimeResourcePack assetPack, RuntimeResourcePack dataPack, Lang lang, Random r,
+	                              int idx, MaterialColors.DimensionPalette palette, int ordinal, int count) {
 		int color = MaterialColors.stoneColor(r, palette, ordinal, count);
 		MaterialColorTable.putStone(idx, color);
-		String materialName = claimMaterialModelName(r, NameFamily.STONE);
-		STONE_DISPLAY_NAMES.put(idx, displayName(materialName));
+		String name = MaterialNames.claimModelName(r, MaterialNames.Family.STONE);
+		String display = MaterialNames.displayName(name);
+		STONE_MODEL_NAMES.put(idx, name);
+		STONE_DISPLAY_NAMES.put(idx, display);
 
 		Identifier stoneTex = stoneTexture(1 + r.nextInt(STONE_VARIANT_COUNT));
 		Identifier bricksTex = stoneBricksTexture(1 + r.nextInt(STONE_BRICKS_VARIANT_COUNT));
@@ -568,327 +258,408 @@ public final class MaterialAllocator {
 		Identifier chiseledTex = stoneChiseledTexture(1 + r.nextInt(STONE_CHISELED_VARIANT_COUNT));
 		Identifier tilesTex = stoneTilesTexture(1 + r.nextInt(STONE_TILES_VARIANT_COUNT));
 
-		bakeNamedShape(assetPack, "material_stone", materialName, idx, stoneTex, color);
-		bakeWall(assetPack, "material_stone_wall", materialName, idx, stoneTex, color);
-		Identifier bricksModel = bakeNamedShape(assetPack, "material_stone_bricks", materialName, idx, bricksTex, color);
-		bakeStairs(assetPack, "material_stone_stairs", materialName, idx, bricksTex, color);
-		bakeSlab(assetPack, "material_stone_slab", materialName, idx, bricksTex, color, bricksModel);
-		bakeWall(assetPack, "material_stone_brick_wall", materialName, idx, bricksTex, color);
-		Identifier polishedModel = bakeNamedShape(assetPack, "material_polished_stone", materialName, idx, polishedTex, color);
-		bakeStairs(assetPack, "material_polished_stone_stairs", materialName, idx, polishedTex, color);
-		bakeSlab(assetPack, "material_polished_stone_slab", materialName, idx, polishedTex, color, polishedModel);
-		bakeWall(assetPack, "material_polished_stone_wall", materialName, idx, polishedTex, color);
-		bakeNamedShape(assetPack, "material_chiseled_stone", materialName, idx, chiseledTex, color);
-		bakeNamedShape(assetPack, "material_stone_tiles", materialName, idx, tilesTex, color);
-		addStoneRecipes(dataPack, idx);
+		bakeCube(assetPack, dataPack, lang, MaterialShape.STONE, name, display, stoneTex, color);
+		bakeWall(assetPack, dataPack, lang, MaterialShape.STONE_WALL, name, display, stoneTex, color);
+		Identifier bricksModel = bakeCube(assetPack, dataPack, lang, MaterialShape.STONE_BRICKS, name, display, bricksTex, color);
+		bakeStairs(assetPack, dataPack, lang, MaterialShape.STONE_STAIRS, name, display, bricksTex, color);
+		bakeSlab(assetPack, dataPack, lang, MaterialShape.STONE_SLAB, name, display, bricksTex, color, bricksModel);
+		bakeWall(assetPack, dataPack, lang, MaterialShape.STONE_BRICK_WALL, name, display, bricksTex, color);
+		Identifier polishedModel = bakeCube(assetPack, dataPack, lang, MaterialShape.POLISHED_STONE, name, display, polishedTex, color);
+		bakeStairs(assetPack, dataPack, lang, MaterialShape.POLISHED_STONE_STAIRS, name, display, polishedTex, color);
+		bakeSlab(assetPack, dataPack, lang, MaterialShape.POLISHED_STONE_SLAB, name, display, polishedTex, color, polishedModel);
+		bakeWall(assetPack, dataPack, lang, MaterialShape.POLISHED_STONE_WALL, name, display, polishedTex, color);
+		bakeCube(assetPack, dataPack, lang, MaterialShape.CHISELED_STONE, name, display, chiseledTex, color);
+		bakeCube(assetPack, dataPack, lang, MaterialShape.STONE_TILES, name, display, tilesTex, color);
+
+		addStoneRecipes(dataPack, name);
+		addStoneTags(name);
+
+		MaterialRoster.add(new MaterialDefinition(
+				MaterialDefinition.Family.STONE, idx, name, display, color, 0, -1));
 	}
 
-	private static void bakeWood(RuntimeResourcePack assetPack, RuntimeResourcePack dataPack, Random r, int idx,
-								 MaterialColors.DimensionPalette palette, int ordinal, int count) {
+	private static void bakeWood(RuntimeResourcePack assetPack, RuntimeResourcePack dataPack, Lang lang, Random r,
+	                             int idx, MaterialColors.DimensionPalette palette, int ordinal, int count, int primaryLeavesIdx) {
 		int color = MaterialColors.woodColor(r, palette, ordinal, count);
 		int bark = MaterialColors.barkColor(r, palette, ordinal, count);
 		MaterialColorTable.putWood(idx, color, bark);
-		String materialName = claimMaterialModelName(r, NameFamily.WOOD);
-		WOOD_MODEL_NAMES.put(idx, materialName);
-		WOOD_DISPLAY_NAMES.put(idx, displayName(materialName));
+		String name = MaterialNames.claimModelName(r, MaterialNames.Family.WOOD);
+		String display = MaterialNames.displayName(name);
+		WOOD_MODEL_NAMES.put(idx, name);
+		WOOD_DISPLAY_NAMES.put(idx, display);
 
-		Identifier planksModel = addNamedCubeModel(assetPack, "material_planks", materialName, PLANKS_TEXTURE);
-		addVariant("material_planks", idx, BlockState.model(planksModel));
-		addItemCase("material_planks", idx, color, planksModel);
+		Identifier planksModel = bakeCube(assetPack, dataPack, lang, MaterialShape.PLANKS, name, display, PLANKS_TEXTURE, color);
 
 		// LOG: wood-grain interior (primary tint) + bark ring overlay on the ends, bark on the sides.
-		Identifier logModel = addNamedLayeredLogModel(assetPack, materialName);
-		addPillarVariant("material_log", idx, logModel);
-		addItemCaseDualTint("material_log", idx, color, bark, logModel);
+		Identifier logModel = addNamedLayeredLogModel(assetPack, name);
+		bakePillarWithModel(assetPack, dataPack, lang, MaterialShape.LOG, name, display, logModel, color, bark);
 
-		Identifier strippedLogModel = addNamedColumnModel(assetPack, "material_stripped_log", materialName, STRIPPED_LOG_SIDE_TEXTURE, STRIPPED_LOG_TOP_TEXTURE);
-		addPillarVariant("material_stripped_log", idx, strippedLogModel);
-		addItemCase("material_stripped_log", idx, color, strippedLogModel);
+		Identifier strippedLogModel = addNamedColumnModel(assetPack, MaterialShape.STRIPPED_LOG.shapeId(), name, STRIPPED_LOG_SIDE_TEXTURE, STRIPPED_LOG_TOP_TEXTURE);
+		bakePillarWithModel(assetPack, dataPack, lang, MaterialShape.STRIPPED_LOG, name, display, strippedLogModel, color, null);
 
-		// WOOD: all-bark on every face (matches vanilla oak_wood / RAA-Materials' buildBarkTintedColumnFamily) - no layering.
-		Identifier woodModel = addNamedColumnModel(assetPack, "material_wood", materialName, LOG_SIDE_TEXTURE, LOG_SIDE_TEXTURE);
-		addPillarVariant("material_wood", idx, woodModel);
-		addItemCase("material_wood", idx, bark, woodModel);
+		// WOOD: all-bark on every face (matches vanilla oak_wood) - no layering.
+		Identifier woodModel = addNamedColumnModel(assetPack, MaterialShape.WOOD.shapeId(), name, LOG_SIDE_TEXTURE, LOG_SIDE_TEXTURE);
+		bakePillarWithModel(assetPack, dataPack, lang, MaterialShape.WOOD, name, display, woodModel, bark, null);
 
-		Identifier strippedWoodModel = addNamedColumnModel(assetPack, "material_stripped_wood", materialName, STRIPPED_LOG_SIDE_TEXTURE, STRIPPED_LOG_SIDE_TEXTURE);
-		addPillarVariant("material_stripped_wood", idx, strippedWoodModel);
-		addItemCase("material_stripped_wood", idx, color, strippedWoodModel);
+		Identifier strippedWoodModel = addNamedColumnModel(assetPack, MaterialShape.STRIPPED_WOOD.shapeId(), name, STRIPPED_LOG_SIDE_TEXTURE, STRIPPED_LOG_SIDE_TEXTURE);
+		bakePillarWithModel(assetPack, dataPack, lang, MaterialShape.STRIPPED_WOOD, name, display, strippedWoodModel, color, null);
 
-		bakeStairs(assetPack, "material_stairs", materialName, idx, PLANKS_TEXTURE, color);
-		bakeSlab(assetPack, "material_slab", materialName, idx, PLANKS_TEXTURE, color, planksModel);
-		bakeFence(assetPack, materialName, idx, color);
-		bakeFenceGate(assetPack, materialName, idx, color);
-		bakeDoor(assetPack, materialName, idx, color);
-		bakeTrapdoor(assetPack, materialName, idx, color);
-		bakeButton(assetPack, materialName, idx, color);
-		bakePressurePlate(assetPack, materialName, idx, color);
-		addWoodRecipes(dataPack, idx);
+		bakeStairs(assetPack, dataPack, lang, MaterialShape.STAIRS, name, display, PLANKS_TEXTURE, color);
+		bakeSlab(assetPack, dataPack, lang, MaterialShape.SLAB, name, display, PLANKS_TEXTURE, color, planksModel);
+		bakeFence(assetPack, dataPack, lang, name, display, color);
+		bakeFenceGate(assetPack, dataPack, lang, name, display, color);
+		bakeDoor(assetPack, dataPack, lang, name, display, color);
+		bakeTrapdoor(assetPack, dataPack, lang, name, display, color);
+		bakeButton(assetPack, dataPack, lang, name, display, color);
+		bakePressurePlate(assetPack, dataPack, lang, name, display, color);
+		addWoodRecipes(dataPack, name);
+		addWoodTags(name);
+
+		MaterialRoster.add(new MaterialDefinition(
+				MaterialDefinition.Family.WOOD, idx, name, display, color, bark, primaryLeavesIdx));
 	}
 
-	private static void bakeLeaves(RuntimeResourcePack pack, Random r, int woodIndex, int idx,
-								   MaterialColors.DimensionPalette palette, int ordinal, int count) {
+	private static void bakeLeaves(RuntimeResourcePack assetPack, RuntimeResourcePack dataPack, Lang lang, Random r,
+	                               int woodIndex, int idx, MaterialColors.DimensionPalette palette, int ordinal, int count) {
 		int color = MaterialColors.leavesColor(r, palette, ordinal, count);
 		MaterialColorTable.putLeaves(idx, color);
-		String materialName = WOOD_MODEL_NAMES.get(woodIndex);
-		if (materialName == null) {
-			materialName = claimMaterialModelName(r, NameFamily.LEAVES);
-		}
-		if (ordinal > 0) {
-			materialName += "_leaves_" + (ordinal + 1);
-		}
-		String displayName = leafDisplayName(
-				WOOD_DISPLAY_NAMES.getOrDefault(woodIndex, displayName(materialName)),
+		String woodName = WOOD_MODEL_NAMES.get(woodIndex);
+		String base = woodName != null ? woodName : MaterialNames.claimModelName(r, MaterialNames.Family.LEAVES);
+		// The material name carries the "leaves" word itself (MaterialShape.LEAVES adds no
+		// suffix), giving vanilla-style ids: <wood>_leaves, <wood>_leaves_2, ...
+		String name = ordinal == 0 ? base + "_leaves" : base + "_leaves_" + (ordinal + 1);
+		String display = MaterialNames.leafDisplayName(
+				woodIndex,
+				WOOD_DISPLAY_NAMES.getOrDefault(woodIndex, MaterialNames.displayName(base)),
+				color,
 				ordinal,
 				count
 		);
-		LEAVES_DISPLAY_NAMES.put(idx, displayName);
+		LEAVES_MODEL_NAMES.put(idx, name);
+		LEAVES_DISPLAY_NAMES.put(idx, display);
+
 		Identifier leavesTex = leavesTexture(1 + r.nextInt(LEAVES_VARIANT_COUNT));
-		bakeNamedShape(pack, "material_leaves", materialName, idx, leavesTex, color);
+		Identifier blockId = MaterialShape.LEAVES.blockId(name);
+		Identifier modelId = blockModelId(MaterialShape.LEAVES.shapeId(), name);
+		assetPack.addModel(tintedCubeAll(leavesTex), modelId);
+		assetPack.addBlockState(BlockState.state(BlockState.variant(BlockState.model(modelId))), blockId);
+		addTintedItemModel(assetPack, blockId, modelId, color);
+		addLang(lang, blockId, MaterialNames.blockDisplayName(MaterialShape.LEAVES, display));
+
+		Identifier saplingId = woodName != null ? MaterialShape.SAPLING.blockId(woodName) : null;
+		dataPack.addLootTable(lootTableId(blockId), leavesLoot(blockId, saplingId));
+		tagItem("leaves", blockId);
+		tagBlock("leaves", blockId);
+		tagBlock("mineable/hoe", blockId);
+
+		MaterialRoster.add(new MaterialDefinition(
+				MaterialDefinition.Family.LEAVES, idx, name, display, color, 0, woodIndex));
 	}
 
-	private static String leafDisplayName(String baseName, int ordinal, int count) {
-		if (count <= 1) {
-			return baseName;
-		}
-		String prefix = leafVariantPrefix(ordinal, count);
-		return prefix.isEmpty() ? baseName : prefix + " " + baseName;
-	}
-
-	private static String leafVariantPrefix(int ordinal, int count) {
-		if (count == 2) {
-			return ordinal == 0 ? "" : "Pale";
-		}
-		if (count == 3) {
-			return switch (ordinal) {
-				case 0 -> "Deep";
-				case 1 -> "";
-				default -> "Pale";
-			};
-		}
-		if (count == 4) {
-			return switch (ordinal) {
-				case 0 -> "Deep";
-				case 1 -> "Dark";
-				case 2 -> "Light";
-				default -> "Pale";
-			};
-		}
-		if (count == 5) {
-			return switch (ordinal) {
-				case 0 -> "Deep";
-				case 1 -> "Dark";
-				case 2 -> "";
-				case 3 -> "Light";
-				default -> "Pale";
-			};
-		}
-		if (count == 6) {
-			return switch (ordinal) {
-				case 0 -> "Shadowed";
-				case 1 -> "Deep";
-				case 2 -> "Dark";
-				case 3 -> "Light";
-				case 4 -> "Pale";
-				default -> "Luminous";
-			};
-		}
-		if (count == 7) {
-			return switch (ordinal) {
-				case 0 -> "Dusky";
-				case 1 -> "Deep";
-				case 2 -> "Dark";
-				case 3 -> "";
-				case 4 -> "Light";
-				case 5 -> "Pale";
-				default -> "Bright";
-			};
-		}
-		int baseOrdinal = (count - 1) / 2;
-		if (ordinal == baseOrdinal) {
-			return "";
-		}
-		return ordinal < baseOrdinal
-				? leafDepthPrefix(baseOrdinal - ordinal, false)
-				: leafDepthPrefix(ordinal - baseOrdinal, true);
-	}
-
-	private static String leafDepthPrefix(int distance, boolean pale) {
-		return switch (Math.min(distance, 3)) {
-			case 1 -> pale ? "Pale" : "Deep";
-			case 2 -> pale ? "Paler" : "Deeper";
-			default -> pale ? "Palest" : "Deepest";
-		};
-	}
-
-	private static void bakeSapling(RuntimeResourcePack pack, Random r, int idx) {
+	private static void bakeSapling(RuntimeResourcePack assetPack, RuntimeResourcePack dataPack, Lang lang, Random r, int woodIndex) {
 		int baseVariant = 1 + r.nextInt(SAPLING_VARIANT_COUNT);
-		String materialName = WOOD_MODEL_NAMES.get(idx);
-		if (materialName == null) {
-			materialName = claimMaterialModelName(r, NameFamily.LEAVES);
-			WOOD_MODEL_NAMES.put(idx, materialName);
-			WOOD_DISPLAY_NAMES.put(idx, displayName(materialName));
-		}
+		String name = WOOD_MODEL_NAMES.get(woodIndex);
+		String display = WOOD_DISPLAY_NAMES.getOrDefault(woodIndex, MaterialNames.displayName(name));
 
-		Identifier blockModelId = blockModelId("material_sapling", materialName);
-		Identifier itemModelId = Identifier.fromNamespaceAndPath(MOD_ID, "item/material_sapling/" + materialName);
+		Identifier blockId = MaterialShape.SAPLING.blockId(name);
+		Identifier blockModelId = blockModelId(MaterialShape.SAPLING.shapeId(), name);
+		Identifier itemModelId = modId("item/" + MaterialShape.SAPLING.shapeId() + "/" + name);
 		Identifier baseTexture = saplingBaseTexture(baseVariant);
 		Identifier leavesTexture = saplingLeavesTexture(baseVariant);
 
-		pack.addModel(Model.model(MOD_ID + ":block/raa_cross_overlay")
+		assetPack.addModel(Model.model(MOD_ID + ":block/raa_cross_overlay")
 				.textures(Model.textures()
 						.var("base", texturePath(baseTexture))
 						.var("overlay", texturePath(leavesTexture))), blockModelId);
-		pack.addModel(Model.model("minecraft:item/generated")
+		assetPack.addModel(Model.model("minecraft:item/generated")
 				.textures(Model.textures()
 						.var("layer0", texturePath(baseTexture))
 						.var("layer1", texturePath(leavesTexture))), itemModelId);
 
-		addVariant("material_sapling", idx, BlockState.model(blockModelId));
-		addItemCaseDualTint("material_sapling", idx,
-				MaterialColorTable.woodColor(idx), MaterialColorTable.woodLeavesColor(idx), itemModelId);
+		assetPack.addBlockState(BlockState.state(BlockState.variant(BlockState.model(blockModelId))), blockId);
+		addDualTintedItemModel(assetPack, blockId, itemModelId,
+				MaterialColorTable.woodColor(woodIndex), MaterialColorTable.woodLeavesColor(woodIndex));
+		addLang(lang, blockId, MaterialNames.blockDisplayName(MaterialShape.SAPLING, display));
+
+		dataPack.addLootTable(lootTableId(blockId), LootTable.droppingSurvivesExplosion(blockId));
+		tagItem("saplings", blockId);
+		tagBlock("saplings", blockId);
 	}
 
-	/** Matches RAA-Materials' generated asset style: shared blocks use {@code mat=N}, but per-material models are named by material id. */
-	private static Identifier bakeNamedShape(RuntimeResourcePack pack, String shapeId, String materialName, int idx, Identifier texture, int color) {
-		Identifier modelId = blockModelId(shapeId, materialName);
-		pack.addModel(tintedCubeAll(texture), modelId);
-		addVariant(shapeId, idx, BlockState.model(modelId));
-		addItemCase(shapeId, idx, color, modelId);
+	// ---------------------------------------------------------------------
+	// Shape baking helpers (models + blockstate + item model + loot + lang)
+	// ---------------------------------------------------------------------
+
+	/** Bakes a tinted cube-all shape: model, single-variant blockstate, tinted item model, simple loot, lang. */
+	private static Identifier bakeCube(RuntimeResourcePack assetPack, RuntimeResourcePack dataPack, Lang lang,
+	                                   MaterialShape shape, String name, String display, Identifier texture, int color) {
+		Identifier blockId = shape.blockId(name);
+		Identifier modelId = blockModelId(shape.shapeId(), name);
+		assetPack.addModel(tintedCubeAll(texture), modelId);
+		assetPack.addBlockState(BlockState.state(BlockState.variant(BlockState.model(modelId))), blockId);
+		addTintedItemModel(assetPack, blockId, modelId, color);
+		addLang(lang, blockId, MaterialNames.blockDisplayName(shape, display));
+		dataPack.addLootTable(lootTableId(blockId), LootTable.droppingSurvivesExplosion(blockId));
 		return modelId;
 	}
 
-	private static Identifier addNamedCubeModel(RuntimeResourcePack pack, String shapeId, String materialName, Identifier texture) {
-		Identifier modelId = blockModelId(shapeId, materialName);
-		pack.addModel(tintedCubeAll(texture), modelId);
-		return modelId;
+	/** Blockstate/item/loot/lang for a pillar shape whose model was already added; dual tint when {@code barkColor} != null. */
+	private static void bakePillarWithModel(RuntimeResourcePack assetPack, RuntimeResourcePack dataPack, Lang lang,
+	                                        MaterialShape shape, String name, String display, Identifier modelId,
+	                                        int color, Integer barkColor) {
+		Identifier blockId = shape.blockId(name);
+		Variant variant = BlockState.variant();
+		variant.put(Map.of("axis", "y"), BlockState.model(modelId));
+		variant.put(Map.of("axis", "x"), BlockState.model(modelId).x(90).y(90));
+		variant.put(Map.of("axis", "z"), BlockState.model(modelId).x(90));
+		assetPack.addBlockState(BlockState.state(variant), blockId);
+		if (barkColor != null) {
+			addDualTintedItemModel(assetPack, blockId, modelId, color, barkColor);
+		} else {
+			addTintedItemModel(assetPack, blockId, modelId, color);
+		}
+		addLang(lang, blockId, MaterialNames.blockDisplayName(shape, display));
+		dataPack.addLootTable(lootTableId(blockId), LootTable.droppingSurvivesExplosion(blockId));
 	}
 
-	private static Identifier addNamedColumnModel(RuntimeResourcePack pack, String shapeId, String materialName, Identifier side, Identifier top) {
-		Identifier modelId = blockModelId(shapeId, materialName);
-		pack.addModel(tintedCubeColumn(side, top), modelId);
-		return modelId;
+	private static void bakeStairs(RuntimeResourcePack assetPack, RuntimeResourcePack dataPack, Lang lang,
+	                               MaterialShape shape, String name, String display, Identifier texture, int color) {
+		Identifier blockId = shape.blockId(name);
+		Identifier normal = blockModelId(shape.shapeId(), name);
+		Identifier inner = blockModelId(shape.shapeId(), name, "_inner");
+		Identifier outer = blockModelId(shape.shapeId(), name, "_outer");
+		addStairModels(assetPack, normal, inner, outer, texture);
+		Variant variant = BlockState.variant();
+		addStairVariants(variant, normal, inner, outer);
+		assetPack.addBlockState(BlockState.state(variant), blockId);
+		addTintedItemModel(assetPack, blockId, normal, color);
+		addLang(lang, blockId, MaterialNames.blockDisplayName(shape, display));
+		dataPack.addLootTable(lootTableId(blockId), LootTable.droppingSurvivesExplosion(blockId));
 	}
+
+	private static void bakeSlab(RuntimeResourcePack assetPack, RuntimeResourcePack dataPack, Lang lang,
+	                             MaterialShape shape, String name, String display, Identifier texture, int color, Identifier fullModel) {
+		Identifier blockId = shape.blockId(name);
+		Identifier bottom = blockModelId(shape.shapeId(), name);
+		Identifier top = blockModelId(shape.shapeId(), name, "_top");
+		addSlabModels(assetPack, bottom, top, texture);
+		Variant variant = BlockState.variant();
+		BlockstateTemplates.addSlab(variant, Map.of(),
+				BlockState.model(bottom), BlockState.model(top), BlockState.model(fullModel));
+		assetPack.addBlockState(BlockState.state(variant), blockId);
+		addTintedItemModel(assetPack, blockId, bottom, color);
+		addLang(lang, blockId, MaterialNames.blockDisplayName(shape, display));
+		dataPack.addLootTable(lootTableId(blockId), slabLoot(blockId));
+	}
+
+	private static void bakeWall(RuntimeResourcePack assetPack, RuntimeResourcePack dataPack, Lang lang,
+	                             MaterialShape shape, String name, String display, Identifier texture, int color) {
+		Identifier blockId = shape.blockId(name);
+		Identifier post = blockModelId(shape.shapeId(), name, "_post");
+		Identifier side = blockModelId(shape.shapeId(), name, "_side");
+		Identifier sideTall = blockModelId(shape.shapeId(), name, "_side_tall");
+		Identifier inventory = blockModelId(shape.shapeId(), name, "_inventory");
+		addWallModels(assetPack, post, side, sideTall, inventory, texture);
+		BlockState state = BlockState.state();
+		addWallParts(state, post, side, sideTall);
+		assetPack.addBlockState(state, blockId);
+		addTintedItemModel(assetPack, blockId, inventory, color);
+		addLang(lang, blockId, MaterialNames.blockDisplayName(shape, display));
+		dataPack.addLootTable(lootTableId(blockId), LootTable.droppingSurvivesExplosion(blockId));
+	}
+
+	private static void bakeFence(RuntimeResourcePack assetPack, RuntimeResourcePack dataPack, Lang lang,
+	                              String name, String display, int color) {
+		MaterialShape shape = MaterialShape.FENCE;
+		Identifier blockId = shape.blockId(name);
+		Identifier post = blockModelId(shape.shapeId(), name, "_post");
+		Identifier side = blockModelId(shape.shapeId(), name, "_side");
+		Identifier inventory = blockModelId(shape.shapeId(), name, "_inventory");
+		addFenceModels(assetPack, post, side, inventory, PLANKS_TEXTURE);
+		BlockState state = BlockState.state();
+		addFenceParts(state, post, side);
+		assetPack.addBlockState(state, blockId);
+		addTintedItemModel(assetPack, blockId, inventory, color);
+		addLang(lang, blockId, MaterialNames.blockDisplayName(shape, display));
+		dataPack.addLootTable(lootTableId(blockId), LootTable.droppingSurvivesExplosion(blockId));
+	}
+
+	private static void bakeFenceGate(RuntimeResourcePack assetPack, RuntimeResourcePack dataPack, Lang lang,
+	                                  String name, String display, int color) {
+		MaterialShape shape = MaterialShape.FENCE_GATE;
+		Identifier blockId = shape.blockId(name);
+		Identifier gate = blockModelId(shape.shapeId(), name);
+		Identifier gateOpen = blockModelId(shape.shapeId(), name, "_open");
+		Identifier gateWall = blockModelId(shape.shapeId(), name, "_wall");
+		Identifier gateWallOpen = blockModelId(shape.shapeId(), name, "_wall_open");
+		addFenceGateModels(assetPack, gate, gateOpen, gateWall, gateWallOpen, PLANKS_TEXTURE);
+		Variant variant = BlockState.variant();
+		addFenceGateVariants(variant, gate, gateOpen, gateWall, gateWallOpen);
+		assetPack.addBlockState(BlockState.state(variant), blockId);
+		addTintedItemModel(assetPack, blockId, gate, color);
+		addLang(lang, blockId, MaterialNames.blockDisplayName(shape, display));
+		dataPack.addLootTable(lootTableId(blockId), LootTable.droppingSurvivesExplosion(blockId));
+	}
+
+	private static void bakeDoor(RuntimeResourcePack assetPack, RuntimeResourcePack dataPack, Lang lang,
+	                             String name, String display, int color) {
+		MaterialShape shape = MaterialShape.DOOR;
+		Identifier blockId = shape.blockId(name);
+		Identifier bottomLeft = blockModelId(shape.shapeId(), name, "_bottom_left");
+		Identifier bottomLeftOpen = blockModelId(shape.shapeId(), name, "_bottom_left_open");
+		Identifier bottomRight = blockModelId(shape.shapeId(), name, "_bottom_right");
+		Identifier bottomRightOpen = blockModelId(shape.shapeId(), name, "_bottom_right_open");
+		Identifier topLeft = blockModelId(shape.shapeId(), name, "_top_left");
+		Identifier topLeftOpen = blockModelId(shape.shapeId(), name, "_top_left_open");
+		Identifier topRight = blockModelId(shape.shapeId(), name, "_top_right");
+		Identifier topRightOpen = blockModelId(shape.shapeId(), name, "_top_right_open");
+		addDoorModels(assetPack, bottomLeft, bottomLeftOpen, bottomRight, bottomRightOpen,
+				topLeft, topLeftOpen, topRight, topRightOpen, DOOR_BOTTOM_TEXTURE, DOOR_TOP_TEXTURE);
+		Variant variant = BlockState.variant();
+		addDoorVariants(variant, bottomLeft, bottomLeftOpen, bottomRight, bottomRightOpen,
+				topLeft, topLeftOpen, topRight, topRightOpen);
+		assetPack.addBlockState(BlockState.state(variant), blockId);
+
+		Identifier itemModel = modId("item/" + MaterialShape.DOOR.shapeId() + "/" + name);
+		assetPack.addModel(Model.model("minecraft:item/generated")
+				.textures(Model.textures().var("layer0", itemTexturePath(DOOR_ITEM_TEXTURE))), itemModel);
+		addTintedItemModel(assetPack, blockId, itemModel, color);
+		addLang(lang, blockId, MaterialNames.blockDisplayName(shape, display));
+		dataPack.addLootTable(lootTableId(blockId), doorLoot(blockId));
+	}
+
+	private static void bakeTrapdoor(RuntimeResourcePack assetPack, RuntimeResourcePack dataPack, Lang lang,
+	                                 String name, String display, int color) {
+		MaterialShape shape = MaterialShape.TRAPDOOR;
+		Identifier blockId = shape.blockId(name);
+		Identifier bottom = blockModelId(shape.shapeId(), name, "_bottom");
+		Identifier top = blockModelId(shape.shapeId(), name, "_top");
+		Identifier open = blockModelId(shape.shapeId(), name, "_open");
+		addTrapdoorModels(assetPack, bottom, top, open, TRAPDOOR_TEXTURE);
+		Variant variant = BlockState.variant();
+		addTrapdoorVariants(variant, bottom, top, open);
+		assetPack.addBlockState(BlockState.state(variant), blockId);
+		addTintedItemModel(assetPack, blockId, bottom, color);
+		addLang(lang, blockId, MaterialNames.blockDisplayName(shape, display));
+		dataPack.addLootTable(lootTableId(blockId), LootTable.droppingSurvivesExplosion(blockId));
+	}
+
+	private static void bakeButton(RuntimeResourcePack assetPack, RuntimeResourcePack dataPack, Lang lang,
+	                               String name, String display, int color) {
+		MaterialShape shape = MaterialShape.BUTTON;
+		Identifier blockId = shape.blockId(name);
+		Identifier button = blockModelId(shape.shapeId(), name);
+		Identifier pressed = blockModelId(shape.shapeId(), name, "_pressed");
+		Identifier inventory = blockModelId(shape.shapeId(), name, "_inventory");
+		addButtonModels(assetPack, button, pressed, inventory, PLANKS_TEXTURE);
+		Variant variant = BlockState.variant();
+		addButtonVariants(variant, button, pressed);
+		assetPack.addBlockState(BlockState.state(variant), blockId);
+		addTintedItemModel(assetPack, blockId, inventory, color);
+		addLang(lang, blockId, MaterialNames.blockDisplayName(shape, display));
+		dataPack.addLootTable(lootTableId(blockId), LootTable.droppingSurvivesExplosion(blockId));
+	}
+
+	private static void bakePressurePlate(RuntimeResourcePack assetPack, RuntimeResourcePack dataPack, Lang lang,
+	                                      String name, String display, int color) {
+		MaterialShape shape = MaterialShape.PRESSURE_PLATE;
+		Identifier blockId = shape.blockId(name);
+		Identifier up = blockModelId(shape.shapeId(), name);
+		Identifier down = blockModelId(shape.shapeId(), name, "_down");
+		addPressurePlateModels(assetPack, up, down, PLANKS_TEXTURE);
+		Variant variant = BlockState.variant();
+		addPressurePlateVariants(variant, up, down);
+		assetPack.addBlockState(BlockState.state(variant), blockId);
+		addTintedItemModel(assetPack, blockId, up, color);
+		addLang(lang, blockId, MaterialNames.blockDisplayName(shape, display));
+		dataPack.addLootTable(lootTableId(blockId), LootTable.droppingSurvivesExplosion(blockId));
+	}
+
+	// ---------------------------------------------------------------------
+	// Item models, lang, loot
+	// ---------------------------------------------------------------------
+
+	private static void addTintedItemModel(RuntimeResourcePack pack, Identifier itemId, Identifier model, int color) {
+		pack.addItemModelInfo(new ItemModelDefinition(
+				ItemModel.model(model).tint(Tint.constant(color | 0xFF000000))), itemId);
+	}
+
+	/** Two ordered tints (primary then bark), matching {@code layeredLogModel}'s tintIndex 0/1. */
+	private static void addDualTintedItemModel(RuntimeResourcePack pack, Identifier itemId, Identifier model, int primaryColor, int barkColor) {
+		ItemModel itemModel = ItemModel.model(model);
+		itemModel.tint(Tint.constant(primaryColor | 0xFF000000));
+		itemModel.tint(Tint.constant(barkColor | 0xFF000000));
+		pack.addItemModelInfo(new ItemModelDefinition(itemModel), itemId);
+	}
+
+	private static void addLang(Lang lang, Identifier blockId, String displayName) {
+		lang.block(blockId, displayName);
+		lang.item(blockId, displayName);
+	}
+
+	private static Identifier lootTableId(Identifier blockId) {
+		return modId("blocks/" + blockId.getPath());
+	}
+
+	private static LootTable slabLoot(Identifier blockId) {
+		return LootTable.block().pool(Pool.of().rolls(1)
+				.entry(Entry.item(blockId)
+						.function(LootFunction.setCount(NumberProvider.constant(2))
+								.condition(Condition.matchBlock(BlockPredicate.of().blocks(blockId).state("type", "double"))))
+						.condition(Condition.survivesExplosion())));
+	}
+
+	private static LootTable doorLoot(Identifier blockId) {
+		// Entry.condition replaces the previous condition, so several must be AND-ed
+		return LootTable.block().pool(Pool.of().rolls(1)
+				.entry(Entry.item(blockId)
+						.condition(Condition.allOf(
+								Condition.matchBlock(BlockPredicate.of().blocks(blockId).state("half", "lower")),
+								Condition.survivesExplosion()))));
+	}
+
+	private static LootTable leavesLoot(Identifier blockId, Identifier saplingId) {
+		// bare strings reference the vanilla predicate files, like vanilla leaves tables do
+		Condition canDropLeaves = Condition.anyOf("minecraft:tool/can_shear", "minecraft:tool/can_silk_touch");
+		Condition cannotDropLeaves = Condition.invert(canDropLeaves);
+		Entry selfEntry = Entry.item(blockId).condition(canDropLeaves);
+		Entry saplingEntry = saplingId == null
+				? null
+				: Entry.item(saplingId)
+				  .condition(Condition.allOf(
+						  Condition.survivesExplosion(),
+						  Condition.tableBonus(Identifier.withDefaultNamespace("fortune"),
+								  0.05F, 0.0625F, 0.083333336F, 0.1F)));
+		return LootTable.block()
+				.pool(Pool.of().rolls(1)
+						.entry(saplingEntry == null ? selfEntry : Entry.alternatives(selfEntry, saplingEntry)))
+				.pool(Pool.of().rolls(1)
+						.condition(cannotDropLeaves)
+						.entry(Entry.item(Identifier.withDefaultNamespace("stick"))
+								.condition(Condition.tableBonus(Identifier.withDefaultNamespace("fortune"),
+										0.02F, 0.022222223F, 0.025F, 0.033333335F, 0.1F))
+								.function(LootFunction.sequence(
+										LootFunction.setCount(NumberProvider.uniform(1, 2)),
+										LootFunction.explosionDecay()))))
+				.randomSequence(lootTableId(blockId));
+	}
+
+	// ---------------------------------------------------------------------
+	// Shared shape model builders (unchanged from the mat-property era)
+	// ---------------------------------------------------------------------
 
 	private static Identifier blockModelId(String shapeId, String materialName) {
 		return blockModelId(shapeId, materialName, "");
 	}
 
 	private static Identifier blockModelId(String shapeId, String materialName, String suffix) {
-		return Identifier.fromNamespaceAndPath(MOD_ID, "block/" + shapeId + "_" + materialName + suffix);
+		return modId("block/" + shapeId + "_" + materialName + suffix);
 	}
 
-	private static Variant variantFor(String shapeId, int idx) {
-		if (!VARIANT_STATES.containsKey(shapeId) && !BLOCK_STATES.containsKey(shapeId)) {
-			ParametricMaterialBlocks.recordDefaultMaterialIndex(shapeId, idx);
-		}
-		return VARIANT_STATES.computeIfAbsent(shapeId, k -> BlockState.variant());
-	}
-
-	private static BlockState multipartFor(String shapeId, int idx) {
-		if (!BLOCK_STATES.containsKey(shapeId) && !VARIANT_STATES.containsKey(shapeId)) {
-			ParametricMaterialBlocks.recordDefaultMaterialIndex(shapeId, idx);
-		}
-		return BLOCK_STATES.computeIfAbsent(shapeId, k -> BlockState.state());
-	}
-
-	private static void addPillarVariant(String shapeId, int idx, Identifier modelId) {
-		Variant variant = variantFor(shapeId, idx);
-		var model = BlockState.model(modelId);
-		variant.put(Map.of("mat", idx, "axis", "y"), model);
-		variant.put(Map.of("mat", idx, "axis", "x"), BlockState.model(modelId).x(90).y(90));
-		variant.put(Map.of("mat", idx, "axis", "z"), BlockState.model(modelId).x(90));
-	}
-
-	private static void bakeSlab(RuntimeResourcePack pack, String shapeId, String materialName, int idx, Identifier texture, int color, Identifier fullModel) {
-		Identifier bottom = blockModelId(shapeId, materialName);
-		Identifier top = blockModelId(shapeId, materialName, "_top");
-		addSlabModels(pack, bottom, top, texture);
-		BlockstateTemplates.addSlab(variantFor(shapeId, idx), Map.of("mat", idx),
-				BlockState.model(bottom), BlockState.model(top), BlockState.model(fullModel));
-		addItemCase(shapeId, idx, color, bottom);
-	}
-
-	private static void bakeStairs(RuntimeResourcePack pack, String shapeId, String materialName, int idx, Identifier texture, int color) {
-		Identifier normal = blockModelId(shapeId, materialName);
-		Identifier inner = blockModelId(shapeId, materialName, "_inner");
-		Identifier outer = blockModelId(shapeId, materialName, "_outer");
-		addStairModels(pack, normal, inner, outer, texture);
-		addStairVariants(variantFor(shapeId, idx), idx, normal, inner, outer);
-		addItemCase(shapeId, idx, color, normal);
-	}
-
-	private static void bakeFence(RuntimeResourcePack pack, String materialName, int idx, int color) {
-		Identifier post = blockModelId("material_fence", materialName, "_post");
-		Identifier side = blockModelId("material_fence", materialName, "_side");
-		Identifier inventory = blockModelId("material_fence", materialName, "_inventory");
-		addFenceModels(pack, post, side, inventory, PLANKS_TEXTURE);
-		addFenceParts(multipartFor("material_fence", idx), Map.of("mat", idx), post, side);
-		addItemCase("material_fence", idx, color, inventory);
-	}
-
-	private static void bakeWall(RuntimeResourcePack pack, String shapeId, String materialName, int idx, Identifier texture, int color) {
-		Identifier post = blockModelId(shapeId, materialName, "_post");
-		Identifier side = blockModelId(shapeId, materialName, "_side");
-		Identifier sideTall = blockModelId(shapeId, materialName, "_side_tall");
-		Identifier inventory = blockModelId(shapeId, materialName, "_inventory");
-		addWallModels(pack, post, side, sideTall, inventory, texture);
-		addWallParts(multipartFor(shapeId, idx), Map.of("mat", idx), post, side, sideTall);
-		addItemCase(shapeId, idx, color, inventory);
-	}
-
-	private static void bakeFenceGate(RuntimeResourcePack pack, String materialName, int idx, int color) {
-		Identifier gate = blockModelId("material_fence_gate", materialName);
-		Identifier gateOpen = blockModelId("material_fence_gate", materialName, "_open");
-		Identifier gateWall = blockModelId("material_fence_gate", materialName, "_wall");
-		Identifier gateWallOpen = blockModelId("material_fence_gate", materialName, "_wall_open");
-		addFenceGateModels(pack, gate, gateOpen, gateWall, gateWallOpen, PLANKS_TEXTURE);
-		addFenceGateVariants(variantFor("material_fence_gate", idx), idx, gate, gateOpen, gateWall, gateWallOpen);
-		addItemCase("material_fence_gate", idx, color, gate);
-	}
-
-	private static void bakeDoor(RuntimeResourcePack pack, String materialName, int idx, int color) {
-		Identifier bottomLeft = blockModelId("material_door", materialName, "_bottom_left");
-		Identifier bottomLeftOpen = blockModelId("material_door", materialName, "_bottom_left_open");
-		Identifier bottomRight = blockModelId("material_door", materialName, "_bottom_right");
-		Identifier bottomRightOpen = blockModelId("material_door", materialName, "_bottom_right_open");
-		Identifier topLeft = blockModelId("material_door", materialName, "_top_left");
-		Identifier topLeftOpen = blockModelId("material_door", materialName, "_top_left_open");
-		Identifier topRight = blockModelId("material_door", materialName, "_top_right");
-		Identifier topRightOpen = blockModelId("material_door", materialName, "_top_right_open");
-		addDoorModels(pack, bottomLeft, bottomLeftOpen, bottomRight, bottomRightOpen,
-				topLeft, topLeftOpen, topRight, topRightOpen, DOOR_BOTTOM_TEXTURE, DOOR_TOP_TEXTURE);
-		addDoorVariants(variantFor("material_door", idx), idx, bottomLeft, bottomLeftOpen, bottomRight, bottomRightOpen,
-				topLeft, topLeftOpen, topRight, topRightOpen);
-		Identifier itemModel = Identifier.fromNamespaceAndPath(MOD_ID, "item/material_door/" + materialName);
-		pack.addModel(Model.model("minecraft:item/generated")
-				.textures(Model.textures().var("layer0", itemTexturePath(DOOR_ITEM_TEXTURE))), itemModel);
-		addItemCase("material_door", idx, color, itemModel);
-	}
-
-	private static void bakeTrapdoor(RuntimeResourcePack pack, String materialName, int idx, int color) {
-		Identifier bottom = blockModelId("material_trapdoor", materialName, "_bottom");
-		Identifier top = blockModelId("material_trapdoor", materialName, "_top");
-		Identifier open = blockModelId("material_trapdoor", materialName, "_open");
-		addTrapdoorModels(pack, bottom, top, open, TRAPDOOR_TEXTURE);
-		addTrapdoorVariants(variantFor("material_trapdoor", idx), idx, bottom, top, open);
-		addItemCase("material_trapdoor", idx, color, bottom);
-	}
-
-	private static void bakeButton(RuntimeResourcePack pack, String materialName, int idx, int color) {
-		Identifier button = blockModelId("material_button", materialName);
-		Identifier pressed = blockModelId("material_button", materialName, "_pressed");
-		Identifier inventory = blockModelId("material_button", materialName, "_inventory");
-		addButtonModels(pack, button, pressed, inventory, PLANKS_TEXTURE);
-		addButtonVariants(variantFor("material_button", idx), idx, button, pressed);
-		addItemCase("material_button", idx, color, inventory);
-	}
-
-	private static void bakePressurePlate(RuntimeResourcePack pack, String materialName, int idx, int color) {
-		Identifier up = blockModelId("material_pressure_plate", materialName);
-		Identifier down = blockModelId("material_pressure_plate", materialName, "_down");
-		addPressurePlateModels(pack, up, down, PLANKS_TEXTURE);
-		addPressurePlateVariants(variantFor("material_pressure_plate", idx), idx, up, down);
-		addItemCase("material_pressure_plate", idx, color, up);
+	private static Identifier addNamedColumnModel(RuntimeResourcePack pack, String shapeId, String materialName, Identifier side, Identifier top) {
+		Identifier modelId = blockModelId(shapeId, materialName);
+		pack.addModel(tintedCubeColumn(side, top), modelId);
+		return modelId;
 	}
 
 	private static void addSlabModels(RuntimeResourcePack pack, Identifier bottom, Identifier topModel, Identifier texture) {
@@ -938,8 +709,8 @@ public final class MaterialAllocator {
 	}
 
 	private static void addDoorModels(RuntimeResourcePack pack, Identifier bottomLeft, Identifier bottomLeftOpen, Identifier bottomRight, Identifier bottomRightOpen,
-									  Identifier topLeft, Identifier topLeftOpen, Identifier topRight, Identifier topRightOpen,
-									  Identifier bottomTexture, Identifier topTexture) {
+	                                  Identifier topLeft, Identifier topLeftOpen, Identifier topRight, Identifier topRightOpen,
+	                                  Identifier bottomTexture, Identifier topTexture) {
 		var textures = Model.textures()
 				.var("bottom", texturePath(bottomTexture))
 				.var("top", texturePath(topTexture));
@@ -973,33 +744,37 @@ public final class MaterialAllocator {
 		pack.addModel(Model.model(MOD_ID + ":block/raa_pressure_plate_down").textures(textures), down);
 	}
 
-	private static void addButtonVariants(Variant variant, int mat, Identifier button, Identifier pressed) {
+	// ---------------------------------------------------------------------
+	// Blockstate variant tables (same geometry as before, minus the mat key)
+	// ---------------------------------------------------------------------
+
+	private static void addButtonVariants(Variant variant, Identifier button, Identifier pressed) {
 		for (String powered : List.of("false", "true")) {
 			Identifier model = Boolean.parseBoolean(powered) ? pressed : button;
 
-			variant.put(Map.of("mat", mat, "face", "floor", "facing", "north", "powered", powered), BlockState.model(model).uvlock().y(0));
-			variant.put(Map.of("mat", mat, "face", "floor", "facing", "east", "powered", powered), BlockState.model(model).uvlock().y(90));
-			variant.put(Map.of("mat", mat, "face", "floor", "facing", "south", "powered", powered), BlockState.model(model).uvlock().y(180));
-			variant.put(Map.of("mat", mat, "face", "floor", "facing", "west", "powered", powered), BlockState.model(model).uvlock().y(270));
+			variant.put(Map.of("face", "floor", "facing", "north", "powered", powered), BlockState.model(model).uvlock().y(0));
+			variant.put(Map.of("face", "floor", "facing", "east", "powered", powered), BlockState.model(model).uvlock().y(90));
+			variant.put(Map.of("face", "floor", "facing", "south", "powered", powered), BlockState.model(model).uvlock().y(180));
+			variant.put(Map.of("face", "floor", "facing", "west", "powered", powered), BlockState.model(model).uvlock().y(270));
 
-			variant.put(Map.of("mat", mat, "face", "wall", "facing", "north", "powered", powered), BlockState.model(model).uvlock().x(90).y(0));
-			variant.put(Map.of("mat", mat, "face", "wall", "facing", "east", "powered", powered), BlockState.model(model).uvlock().x(90).y(90));
-			variant.put(Map.of("mat", mat, "face", "wall", "facing", "south", "powered", powered), BlockState.model(model).uvlock().x(90).y(180));
-			variant.put(Map.of("mat", mat, "face", "wall", "facing", "west", "powered", powered), BlockState.model(model).uvlock().x(90).y(270));
+			variant.put(Map.of("face", "wall", "facing", "north", "powered", powered), BlockState.model(model).uvlock().x(90).y(0));
+			variant.put(Map.of("face", "wall", "facing", "east", "powered", powered), BlockState.model(model).uvlock().x(90).y(90));
+			variant.put(Map.of("face", "wall", "facing", "south", "powered", powered), BlockState.model(model).uvlock().x(90).y(180));
+			variant.put(Map.of("face", "wall", "facing", "west", "powered", powered), BlockState.model(model).uvlock().x(90).y(270));
 
-			variant.put(Map.of("mat", mat, "face", "ceiling", "facing", "north", "powered", powered), BlockState.model(model).uvlock().x(180).y(180));
-			variant.put(Map.of("mat", mat, "face", "ceiling", "facing", "east", "powered", powered), BlockState.model(model).uvlock().x(180).y(270));
-			variant.put(Map.of("mat", mat, "face", "ceiling", "facing", "south", "powered", powered), BlockState.model(model).uvlock().x(180).y(0));
-			variant.put(Map.of("mat", mat, "face", "ceiling", "facing", "west", "powered", powered), BlockState.model(model).uvlock().x(180).y(90));
+			variant.put(Map.of("face", "ceiling", "facing", "north", "powered", powered), BlockState.model(model).uvlock().x(180).y(180));
+			variant.put(Map.of("face", "ceiling", "facing", "east", "powered", powered), BlockState.model(model).uvlock().x(180).y(270));
+			variant.put(Map.of("face", "ceiling", "facing", "south", "powered", powered), BlockState.model(model).uvlock().x(180).y(0));
+			variant.put(Map.of("face", "ceiling", "facing", "west", "powered", powered), BlockState.model(model).uvlock().x(180).y(90));
 		}
 	}
 
-	private static void addPressurePlateVariants(Variant variant, int mat, Identifier up, Identifier down) {
-		variant.put(Map.of("mat", mat, "powered", "false"), BlockState.model(up));
-		variant.put(Map.of("mat", mat, "powered", "true"), BlockState.model(down));
+	private static void addPressurePlateVariants(Variant variant, Identifier up, Identifier down) {
+		variant.put(Map.of("powered", "false"), BlockState.model(up));
+		variant.put(Map.of("powered", "true"), BlockState.model(down));
 	}
 
-	private static void addStairVariants(Variant variant, int mat, Identifier normal, Identifier inner, Identifier outer) {
+	private static void addStairVariants(Variant variant, Identifier normal, Identifier inner, Identifier outer) {
 		record StairState(String facing, String half, String shape, Identifier model, int y, int x) {}
 
 		String[] facings = {"east", "south", "west", "north"};
@@ -1027,29 +802,29 @@ public final class MaterialAllocator {
 				if (state.x() != 0) model.x(state.x());
 				if (state.y() != 0) model.y(state.y());
 				if (state.x() != 0 || state.y() != 0) model.uvlock();
-				variant.put(Map.of("mat", mat, "facing", state.facing(), "half", state.half(), "shape", state.shape()), model);
+				variant.put(Map.of("facing", state.facing(), "half", state.half(), "shape", state.shape()), model);
 			}
 		}
 	}
 
-	private static void addFenceParts(BlockState state, Map<String, ?> base, Identifier post, Identifier side) {
-		state.add(BlockState.multipart(BlockState.model(post)).when(base));
-		state.add(BlockState.multipart(BlockState.model(side).uvlock()).when(BlockstateTemplates.plus(base, "north", "true")));
-		state.add(BlockState.multipart(BlockState.model(side).uvlock().y(90)).when(BlockstateTemplates.plus(base, "east", "true")));
-		state.add(BlockState.multipart(BlockState.model(side).uvlock().y(180)).when(BlockstateTemplates.plus(base, "south", "true")));
-		state.add(BlockState.multipart(BlockState.model(side).uvlock().y(270)).when(BlockstateTemplates.plus(base, "west", "true")));
+	private static void addFenceParts(BlockState state, Identifier post, Identifier side) {
+		state.add(BlockState.multipart(BlockState.model(post)));
+		state.add(BlockState.multipart(BlockState.model(side).uvlock()).when(Map.of("north", "true")));
+		state.add(BlockState.multipart(BlockState.model(side).uvlock().y(90)).when(Map.of("east", "true")));
+		state.add(BlockState.multipart(BlockState.model(side).uvlock().y(180)).when(Map.of("south", "true")));
+		state.add(BlockState.multipart(BlockState.model(side).uvlock().y(270)).when(Map.of("west", "true")));
 	}
 
-	private static void addWallParts(BlockState state, Map<String, ?> base, Identifier post, Identifier side, Identifier sideTall) {
-		state.add(BlockState.multipart(BlockState.model(post)).when(base));
-		state.add(BlockState.multipart(BlockState.model(side).uvlock()).when(BlockstateTemplates.plus(base, "north", "low")));
-		state.add(BlockState.multipart(BlockState.model(side).uvlock().y(90)).when(BlockstateTemplates.plus(base, "east", "low")));
-		state.add(BlockState.multipart(BlockState.model(side).uvlock().y(180)).when(BlockstateTemplates.plus(base, "south", "low")));
-		state.add(BlockState.multipart(BlockState.model(side).uvlock().y(270)).when(BlockstateTemplates.plus(base, "west", "low")));
-		state.add(BlockState.multipart(BlockState.model(sideTall).uvlock()).when(BlockstateTemplates.plus(base, "north", "tall")));
-		state.add(BlockState.multipart(BlockState.model(sideTall).uvlock().y(90)).when(BlockstateTemplates.plus(base, "east", "tall")));
-		state.add(BlockState.multipart(BlockState.model(sideTall).uvlock().y(180)).when(BlockstateTemplates.plus(base, "south", "tall")));
-		state.add(BlockState.multipart(BlockState.model(sideTall).uvlock().y(270)).when(BlockstateTemplates.plus(base, "west", "tall")));
+	private static void addWallParts(BlockState state, Identifier post, Identifier side, Identifier sideTall) {
+		state.add(BlockState.multipart(BlockState.model(post)).when(Map.of("up", "true")));
+		state.add(BlockState.multipart(BlockState.model(side).uvlock()).when(Map.of("north", "low")));
+		state.add(BlockState.multipart(BlockState.model(side).uvlock().y(90)).when(Map.of("east", "low")));
+		state.add(BlockState.multipart(BlockState.model(side).uvlock().y(180)).when(Map.of("south", "low")));
+		state.add(BlockState.multipart(BlockState.model(side).uvlock().y(270)).when(Map.of("west", "low")));
+		state.add(BlockState.multipart(BlockState.model(sideTall).uvlock()).when(Map.of("north", "tall")));
+		state.add(BlockState.multipart(BlockState.model(sideTall).uvlock().y(90)).when(Map.of("east", "tall")));
+		state.add(BlockState.multipart(BlockState.model(sideTall).uvlock().y(180)).when(Map.of("south", "tall")));
+		state.add(BlockState.multipart(BlockState.model(sideTall).uvlock().y(270)).when(Map.of("west", "tall")));
 	}
 
 	private static int facingToY(String facing) {
@@ -1061,193 +836,91 @@ public final class MaterialAllocator {
 		};
 	}
 
-	private static void addFenceGateVariants(Variant variant, int mat, Identifier gate, Identifier gateOpen, Identifier gateWall, Identifier gateWallOpen) {
+	private static void addFenceGateVariants(Variant variant, Identifier gate, Identifier gateOpen, Identifier gateWall, Identifier gateWallOpen) {
 		for (String facing : List.of("south", "west", "north", "east")) {
 			int y = facingToY(facing);
-			putFenceGate(variant, mat, facing, false, false, BlockState.model(gate).uvlock().y(y));
-			putFenceGate(variant, mat, facing, false, true, BlockState.model(gateOpen).uvlock().y(y));
-			putFenceGate(variant, mat, facing, true, false, BlockState.model(gateWall).uvlock().y(y));
-			putFenceGate(variant, mat, facing, true, true, BlockState.model(gateWallOpen).uvlock().y(y));
+			putFenceGate(variant, facing, false, false, BlockState.model(gate).uvlock().y(y));
+			putFenceGate(variant, facing, false, true, BlockState.model(gateOpen).uvlock().y(y));
+			putFenceGate(variant, facing, true, false, BlockState.model(gateWall).uvlock().y(y));
+			putFenceGate(variant, facing, true, true, BlockState.model(gateWallOpen).uvlock().y(y));
 		}
 	}
 
-	private static void putFenceGate(Variant variant, int mat, String facing, boolean inWall, boolean open, SimpleModel model) {
-		variant.put(Map.of("mat", mat, "facing", facing, "in_wall", Boolean.toString(inWall), "open", Boolean.toString(open)), model);
+	private static void putFenceGate(Variant variant, String facing, boolean inWall, boolean open, SimpleModel model) {
+		variant.put(Map.of("facing", facing, "in_wall", Boolean.toString(inWall), "open", Boolean.toString(open)), model);
 	}
 
-	private static void addTrapdoorVariants(Variant variant, int mat, Identifier bottom, Identifier top, Identifier openModel) {
+	private static void addTrapdoorVariants(Variant variant, Identifier bottom, Identifier top, Identifier openModel) {
 		for (String facing : List.of("north", "east", "south", "west")) {
 			int y = facingToY(facing);
-			variant.put(Map.of("mat", mat, "facing", facing, "half", "bottom", "open", "false"), BlockState.model(bottom));
-			variant.put(Map.of("mat", mat, "facing", facing, "half", "top", "open", "false"), BlockState.model(top));
-			variant.put(Map.of("mat", mat, "facing", facing, "half", "bottom", "open", "true"), BlockState.model(openModel).y(y));
-			variant.put(Map.of("mat", mat, "facing", facing, "half", "top", "open", "true"), BlockState.model(openModel).y(y));
+			variant.put(Map.of("facing", facing, "half", "bottom", "open", "false"), BlockState.model(bottom));
+			variant.put(Map.of("facing", facing, "half", "top", "open", "false"), BlockState.model(top));
+			variant.put(Map.of("facing", facing, "half", "bottom", "open", "true"), BlockState.model(openModel).y(y));
+			variant.put(Map.of("facing", facing, "half", "top", "open", "true"), BlockState.model(openModel).y(y));
 		}
 	}
 
-	private static void addDoorVariants(Variant variant, int mat,
-										Identifier bottomLeft, Identifier bottomLeftOpen, Identifier bottomRight, Identifier bottomRightOpen,
-										Identifier topLeft, Identifier topLeftOpen, Identifier topRight, Identifier topRightOpen) {
-		putDoorFacing(variant, mat, "east", 0, 90, 0, 270, bottomLeft, bottomLeftOpen, bottomRight, bottomRightOpen, topLeft, topLeftOpen, topRight, topRightOpen);
-		putDoorFacing(variant, mat, "south", 90, 180, 90, 0, bottomLeft, bottomLeftOpen, bottomRight, bottomRightOpen, topLeft, topLeftOpen, topRight, topRightOpen);
-		putDoorFacing(variant, mat, "west", 180, 270, 180, 90, bottomLeft, bottomLeftOpen, bottomRight, bottomRightOpen, topLeft, topLeftOpen, topRight, topRightOpen);
-		putDoorFacing(variant, mat, "north", 270, 0, 270, 180, bottomLeft, bottomLeftOpen, bottomRight, bottomRightOpen, topLeft, topLeftOpen, topRight, topRightOpen);
+	private static void addDoorVariants(Variant variant,
+	                                    Identifier bottomLeft, Identifier bottomLeftOpen, Identifier bottomRight, Identifier bottomRightOpen,
+	                                    Identifier topLeft, Identifier topLeftOpen, Identifier topRight, Identifier topRightOpen) {
+		putDoorFacing(variant, "east", 0, 90, 0, 270, bottomLeft, bottomLeftOpen, bottomRight, bottomRightOpen, topLeft, topLeftOpen, topRight, topRightOpen);
+		putDoorFacing(variant, "south", 90, 180, 90, 0, bottomLeft, bottomLeftOpen, bottomRight, bottomRightOpen, topLeft, topLeftOpen, topRight, topRightOpen);
+		putDoorFacing(variant, "west", 180, 270, 180, 90, bottomLeft, bottomLeftOpen, bottomRight, bottomRightOpen, topLeft, topLeftOpen, topRight, topRightOpen);
+		putDoorFacing(variant, "north", 270, 0, 270, 180, bottomLeft, bottomLeftOpen, bottomRight, bottomRightOpen, topLeft, topLeftOpen, topRight, topRightOpen);
 	}
 
-	private static void putDoorFacing(Variant variant, int mat, String facing,
-									  int closedY, int leftOpenY, int rightClosedY, int rightOpenY,
-									  Identifier bottomLeft, Identifier bottomLeftOpen, Identifier bottomRight, Identifier bottomRightOpen,
-									  Identifier topLeft, Identifier topLeftOpen, Identifier topRight, Identifier topRightOpen) {
-		putDoor(variant, mat, facing, "lower", "left", "false", BlockState.model(bottomLeft).y(closedY));
-		putDoor(variant, mat, facing, "lower", "left", "true", BlockState.model(bottomLeftOpen).y(leftOpenY));
-		putDoor(variant, mat, facing, "lower", "right", "false", BlockState.model(bottomRight).y(rightClosedY));
-		putDoor(variant, mat, facing, "lower", "right", "true", BlockState.model(bottomRightOpen).y(rightOpenY));
-		putDoor(variant, mat, facing, "upper", "left", "false", BlockState.model(topLeft).y(closedY));
-		putDoor(variant, mat, facing, "upper", "left", "true", BlockState.model(topLeftOpen).y(leftOpenY));
-		putDoor(variant, mat, facing, "upper", "right", "false", BlockState.model(topRight).y(rightClosedY));
-		putDoor(variant, mat, facing, "upper", "right", "true", BlockState.model(topRightOpen).y(rightOpenY));
+	private static void putDoorFacing(Variant variant, String facing,
+	                                  int closedY, int leftOpenY, int rightClosedY, int rightOpenY,
+	                                  Identifier bottomLeft, Identifier bottomLeftOpen, Identifier bottomRight, Identifier bottomRightOpen,
+	                                  Identifier topLeft, Identifier topLeftOpen, Identifier topRight, Identifier topRightOpen) {
+		putDoor(variant, facing, "lower", "left", "false", BlockState.model(bottomLeft).y(closedY));
+		putDoor(variant, facing, "lower", "left", "true", BlockState.model(bottomLeftOpen).y(leftOpenY));
+		putDoor(variant, facing, "lower", "right", "false", BlockState.model(bottomRight).y(rightClosedY));
+		putDoor(variant, facing, "lower", "right", "true", BlockState.model(bottomRightOpen).y(rightOpenY));
+		putDoor(variant, facing, "upper", "left", "false", BlockState.model(topLeft).y(closedY));
+		putDoor(variant, facing, "upper", "left", "true", BlockState.model(topLeftOpen).y(leftOpenY));
+		putDoor(variant, facing, "upper", "right", "false", BlockState.model(topRight).y(rightClosedY));
+		putDoor(variant, facing, "upper", "right", "true", BlockState.model(topRightOpen).y(rightOpenY));
 	}
 
-	private static void putDoor(Variant variant, int mat, String facing, String half, String hinge, String open, SimpleModel model) {
-		variant.put(Map.of("mat", mat, "facing", facing, "half", half, "hinge", hinge, "open", open), model);
+	private static void putDoor(Variant variant, String facing, String half, String hinge, String open, SimpleModel model) {
+		variant.put(Map.of("facing", facing, "half", half, "hinge", hinge, "open", open), model);
 	}
 
-	private static String claimMaterialModelName(Random r, NameFamily family) {
-		String scope = family.name().toLowerCase();
-		for (int attempt = 0; attempt < MAX_MATERIAL_NAME_REROLLS; attempt++) {
-			String base = switch (family) {
-				case STONE -> stoneMaterialModelName(r);
-				case WOOD -> woodMaterialModelName(r);
-				case LEAVES -> pick(r, LEAVES_ADJECTIVES) + "_" + pick(r, LEAVES_NOUNS);
-			};
-			if (USED_MATERIAL_MODEL_NAMES.add(scope + "/" + base)) {
-				return base;
-			}
-		}
-		throw new IllegalStateException("Could not generate a unique " + scope + " material name");
-	}
-
-	private static String stoneMaterialModelName(Random r) {
-		if (r.nextFloat() < 0.45F) {
-			return pick(r, STONE_ADJECTIVES) + "_" + pick(r, STONE_NOUNS);
-		}
-		if (r.nextFloat() < 0.45F) {
-			return pick(r, STONE_NOUNS);
-		}
-		return smoothJoin(pick(r, RAA_STONE_CORES), pick(r, RAA_STONE_SUFFIXES));
-	}
-
-	private static String woodMaterialModelName(Random r) {
-		if (r.nextFloat() < 0.55F) {
-			return pick(r, WOOD_ADJECTIVES) + "_" + pick(r, WOOD_NOUNS);
-		}
-		String core = pick(r, RAA_WOOD_CORES);
-		String suffix = pick(r, RAA_WOOD_SUFFIXES);
-		if (core.equals("ironwood") && suffix.equals("wood")) {
-			return core;
-		}
-		return core + "_" + suffix;
-	}
-
-	private static String smoothJoin(String base, String suffix) {
-		if (base.endsWith(suffix)) {
-			return base;
-		}
-		if (!base.isEmpty() && !suffix.isEmpty() && base.charAt(base.length() - 1) == suffix.charAt(0)) {
-			return base + suffix.substring(1);
-		}
-		return base + suffix;
-	}
-
-	private static String pick(Random r, String[] values) {
-		return values[r.nextInt(values.length)];
-	}
-
-	private static String displayName(String modelName) {
-		StringBuilder out = new StringBuilder();
-		for (String part : modelName.split("_")) {
-			if (part.isBlank()) continue;
-			if (!out.isEmpty()) out.append(' ');
-			out.append(Character.toUpperCase(part.charAt(0)));
-			if (part.length() > 1) out.append(part.substring(1));
-		}
-		return out.toString();
-	}
-
-	private static NameFamily materialFamily(String shapeId) {
-		return switch (shapeId) {
-			case "material_stone", "material_stone_wall", "material_stone_bricks", "material_stone_stairs", "material_stone_slab",
-					"material_stone_brick_wall", "material_polished_stone", "material_polished_stone_stairs",
-					"material_polished_stone_slab", "material_polished_stone_wall", "material_chiseled_stone",
-					"material_stone_tiles" -> NameFamily.STONE;
-			case "material_leaves" -> NameFamily.LEAVES;
-			default -> NameFamily.WOOD;
-		};
-	}
-
-	private static String formDisplayName(String shapeId) {
-		return switch (shapeId) {
-			case "material_stone" -> "Stone";
-			case "material_stone_wall" -> "Stone Wall";
-			case "material_stone_bricks" -> "Stone Bricks";
-			case "material_stone_stairs" -> "Stone Brick Stairs";
-			case "material_stone_slab" -> "Stone Brick Slab";
-			case "material_stone_brick_wall" -> "Stone Brick Wall";
-			case "material_polished_stone" -> "Polished Stone";
-			case "material_polished_stone_stairs" -> "Polished Stone Stairs";
-			case "material_polished_stone_slab" -> "Polished Stone Slab";
-			case "material_polished_stone_wall" -> "Polished Stone Wall";
-			case "material_chiseled_stone" -> "Chiseled Stone";
-			case "material_stone_tiles" -> "Stone Tiles";
-			case "material_log" -> "Log";
-			case "material_stripped_log" -> "Stripped Log";
-			case "material_wood" -> "Wood";
-			case "material_stripped_wood" -> "Stripped Wood";
-			case "material_planks" -> "Planks";
-			case "material_stairs" -> "Stairs";
-			case "material_slab" -> "Slab";
-			case "material_fence" -> "Fence";
-			case "material_fence_gate" -> "Fence Gate";
-			case "material_door" -> "Door";
-			case "material_trapdoor" -> "Trapdoor";
-			case "material_button" -> "Button";
-			case "material_pressure_plate" -> "Pressure Plate";
-			case "material_leaves" -> "Leaves";
-			case "material_sapling" -> "Sapling";
-			default -> "Block";
-		};
-	}
+	// ---------------------------------------------------------------------
+	// Textures / shared models
+	// ---------------------------------------------------------------------
 
 	private static Identifier stoneTexture(int variant) {
-		return Identifier.fromNamespaceAndPath(MOD_ID, "block/material/stone_" + variant);
+		return modId("block/material/stone_" + variant);
 	}
 
 	private static Identifier stoneBricksTexture(int variant) {
-		return Identifier.fromNamespaceAndPath(MOD_ID, "block/material/stone_bricks_" + variant);
+		return modId("block/material/stone_bricks_" + variant);
 	}
 
 	private static Identifier stonePolishedTexture(int variant) {
-		return Identifier.fromNamespaceAndPath(MOD_ID, "block/material/stone_polished_" + variant);
+		return modId("block/material/stone_polished_" + variant);
 	}
 
 	private static Identifier stoneChiseledTexture(int variant) {
-		return Identifier.fromNamespaceAndPath(MOD_ID, "block/material/stone_chiseled_" + variant);
+		return modId("block/material/stone_chiseled_" + variant);
 	}
 
 	private static Identifier stoneTilesTexture(int variant) {
-		return Identifier.fromNamespaceAndPath(MOD_ID, "block/material/stone_tiles_" + variant);
+		return modId("block/material/stone_tiles_" + variant);
 	}
 
 	private static Identifier leavesTexture(int variant) {
-		return Identifier.fromNamespaceAndPath(MOD_ID, "block/material/leaves_" + variant);
+		return modId("block/material/leaves_" + variant);
 	}
 
 	private static Identifier saplingBaseTexture(int variant) {
-		return Identifier.fromNamespaceAndPath(MOD_ID, "block/material/sapling_" + variant + "_base");
+		return modId("block/material/sapling_" + variant + "_base");
 	}
 
 	private static Identifier saplingLeavesTexture(int variant) {
-		return Identifier.fromNamespaceAndPath(MOD_ID, "block/material/sapling_" + variant + "_leaves");
+		return modId("block/material/sapling_" + variant + "_leaves");
 	}
 
 	/**
@@ -1259,7 +932,7 @@ public final class MaterialAllocator {
 	 * matching a real log's cross-section (bark rim + wood-grain interior).
 	 */
 	private static Identifier addNamedLayeredLogModel(RuntimeResourcePack pack, String materialName) {
-		Identifier modelId = blockModelId("material_log", materialName);
+		Identifier modelId = blockModelId(MaterialShape.LOG.shapeId(), materialName);
 		pack.addModel(layeredLogModel(), modelId);
 		return modelId;
 	}
@@ -1287,11 +960,6 @@ public final class MaterialAllocator {
 								.down(Model.face("inner").uv(1, 1, 15, 15).tintIndex(0))));
 	}
 
-	private enum NameFamily {
-		STONE,
-		WOOD,
-		LEAVES
-	}
 
 	private static Model tintedCubeAll(Identifier texture) {
 		return Model.model("minecraft:block/block")
@@ -1332,276 +1000,243 @@ public final class MaterialAllocator {
 		return texture.getNamespace() + ":item/" + texture.getPath().replaceFirst("^item/", "");
 	}
 
-	private static void addVariant(String shapeId, int idx, SimpleModel model) {
-		if (!BLOCK_STATES.containsKey(shapeId)) {
-			ParametricMaterialBlocks.recordDefaultMaterialIndex(shapeId, idx);
-		}
-		BlockState state = BLOCK_STATES.computeIfAbsent(shapeId, k -> BlockState.state());
-		state.add(BlockState.multipart(model).when(Map.of("mat", idx)));
-	}
+	// ---------------------------------------------------------------------
+	// Tags (accumulated per material, flushed once per world)
+	// ---------------------------------------------------------------------
 
-	/**
-	 * Item-side counterpart to {@link #addVariant} - since item rendering doesn't read
-	 * blockstate properties, a {@code minecraft:select} item model keyed on the
-	 * {@code material_index} data component (stamped onto drops/placements by
-	 * {@code ParametricMaterialBlocks}) picks between one tinted case per index,
-	 * matching RAA-Materials' own item-rendering approach.
-	 */
-	private static void addItemCase(String shapeId, int idx, int color, Identifier blockModelId) {
-		ModelSelect select = itemSelectFor(shapeId);
-		ItemModel model = ItemModel.model(blockModelId).tint(Tint.constant(color | 0xFF000000));
-		boolean firstCase = select.getCases().isEmpty();
-		select.addCase(SelectCase.of(idx, model));
-		if (firstCase) {
-			select.fallback(model);
-		}
-	}
+	private static void addStoneTags(String name) {
+		Identifier stone = MaterialShape.STONE.blockId(name);
+		Identifier stoneWall = MaterialShape.STONE_WALL.blockId(name);
+		Identifier stoneBricks = MaterialShape.STONE_BRICKS.blockId(name);
+		Identifier stoneStairs = MaterialShape.STONE_STAIRS.blockId(name);
+		Identifier stoneSlab = MaterialShape.STONE_SLAB.blockId(name);
+		Identifier stoneBrickWall = MaterialShape.STONE_BRICK_WALL.blockId(name);
+		Identifier polished = MaterialShape.POLISHED_STONE.blockId(name);
+		Identifier polishedStairs = MaterialShape.POLISHED_STONE_STAIRS.blockId(name);
+		Identifier polishedSlab = MaterialShape.POLISHED_STONE_SLAB.blockId(name);
+		Identifier polishedWall = MaterialShape.POLISHED_STONE_WALL.blockId(name);
+		Identifier chiseled = MaterialShape.CHISELED_STONE.blockId(name);
+		Identifier tiles = MaterialShape.STONE_TILES.blockId(name);
 
-	/** Item-side counterpart for the layered log model - two ordered tints (primary then bark), matching {@code layeredLogModel}'s tintIndex 0/1. */
-	private static void addItemCaseDualTint(String shapeId, int idx, int primaryColor, int barkColor, Identifier blockModelId) {
-		ModelSelect select = itemSelectFor(shapeId);
-		ItemModel model = ItemModel.model(blockModelId);
-		model.tint(Tint.constant(primaryColor | 0xFF000000));
-		model.tint(Tint.constant(barkColor | 0xFF000000));
-		boolean firstCase = select.getCases().isEmpty();
-		select.addCase(SelectCase.of(idx, model));
-		if (firstCase) {
-			select.fallback(model);
-		}
-	}
+		tagItem("walls", stoneWall, stoneBrickWall, polishedWall);
+		tagItem("stairs", stoneStairs, polishedStairs);
+		tagItem("slabs", stoneSlab, polishedSlab);
 
-	private static ModelSelect itemSelectFor(String shapeId) {
-		return ITEM_SELECTS.computeIfAbsent(shapeId, k -> {
-			ModelSelect s = ItemModel.select();
-			s.property(PropertyComponent.component(MATERIAL_INDEX_COMPONENT_PATH.toString()));
-			s.fallback(ModelBasic.of(Identifier.withDefaultNamespace("item/barrier")));
-			return s;
-		});
-	}
-
-	private static void addCommonWoodTags(RuntimeResourcePack pack) {
-		Identifier log = Identifier.fromNamespaceAndPath(MOD_ID, "material_log");
-		Identifier strippedLog = Identifier.fromNamespaceAndPath(MOD_ID, "material_stripped_log");
-		Identifier wood = Identifier.fromNamespaceAndPath(MOD_ID, "material_wood");
-		Identifier strippedWood = Identifier.fromNamespaceAndPath(MOD_ID, "material_stripped_wood");
-		Identifier planks = Identifier.fromNamespaceAndPath(MOD_ID, "material_planks");
-		Identifier stairs = Identifier.fromNamespaceAndPath(MOD_ID, "material_stairs");
-		Identifier slab = Identifier.fromNamespaceAndPath(MOD_ID, "material_slab");
-		Identifier fence = Identifier.fromNamespaceAndPath(MOD_ID, "material_fence");
-		Identifier gate = Identifier.fromNamespaceAndPath(MOD_ID, "material_fence_gate");
-		Identifier door = Identifier.fromNamespaceAndPath(MOD_ID, "material_door");
-		Identifier trapdoor = Identifier.fromNamespaceAndPath(MOD_ID, "material_trapdoor");
-		Identifier button = Identifier.fromNamespaceAndPath(MOD_ID, "material_button");
-		Identifier pressurePlate = Identifier.fromNamespaceAndPath(MOD_ID, "material_pressure_plate");
-		Identifier leaves = Identifier.fromNamespaceAndPath(MOD_ID, "material_leaves");
-		Identifier sapling = Identifier.fromNamespaceAndPath(MOD_ID, "material_sapling");
-
-		addItemTag(pack, "planks", planks);
-		addItemTag(pack, "logs", log, strippedLog, wood, strippedWood);
-		addItemTag(pack, "logs_that_burn", log, strippedLog, wood, strippedWood);
-		addItemTag(pack, "wooden_stairs", stairs);
-		addItemTag(pack, "wooden_slabs", slab);
-		addItemTag(pack, "wooden_fences", fence);
-		addItemTag(pack, "fence_gates", gate);
-		addItemTag(pack, "wooden_doors", door);
-		addItemTag(pack, "wooden_trapdoors", trapdoor);
-		addItemTag(pack, "wooden_buttons", button);
-		addItemTag(pack, "wooden_pressure_plates", pressurePlate);
-		addItemTag(pack, "leaves", leaves);
-		addItemTag(pack, "saplings", sapling);
-
-		addBlockTag(pack, "planks", planks);
-		addBlockTag(pack, "logs", log, strippedLog, wood, strippedWood);
-		addBlockTag(pack, "logs_that_burn", log, strippedLog, wood, strippedWood);
-		addBlockTag(pack, "prevents_nearby_leaf_decay", log, strippedLog, wood, strippedWood);
-		addBlockTag(pack, "dolphin_jump", log, strippedLog, wood, strippedWood);
-		addBlockTag(pack, "causes_suffocation", log, strippedLog, wood, strippedWood);
-		addBlockTag(pack, "blocks_motion_in_heightmap", log, strippedLog, wood, strippedWood);
-		addBlockTag(pack, "parrots_spawnable_on", log, strippedLog, wood, strippedWood);
-		addBlockTag(pack, "lava_pool_stone_cannot_replace", log, strippedLog, wood, strippedWood);
-		addBlockTag(pack, "replaceable_by_trees", log, strippedLog, wood, strippedWood);
-		addBlockTag(pack, "blocks_motion_no_leaves", log, strippedLog, wood, strippedWood);
-		addBlockTag(pack, "blocks_motion_in_heightmap_no_leaves", log, strippedLog, wood, strippedWood);
-		addBlockTag(pack, "entities_can_teleport_to", log, strippedLog, wood, strippedWood);
-		addBlockTag(pack, "blocks_motion", log, strippedLog, wood, strippedWood);
-		addBlockTag(pack, "blocks_fluid_flow", log, strippedLog, wood, strippedWood);
-		addBlockTag(pack, "blocks_lava_fire_spread", log, strippedLog, wood, strippedWood);
-		addBlockTag(pack, "completes_find_tree_tutorial", log, strippedLog, wood, strippedWood);
-		addBlockTag(pack, "snaps_goat_horn", log, strippedLog, wood, strippedWood);
-		addBlockTag(pack, "ice_melts_when_destroyed_above", log, strippedLog, wood, strippedWood);
-		addCommonBlockTag(pack, "natural_logs", log);
-		addBlockTag(pack, "wooden_stairs", stairs);
-		addBlockTag(pack, "wooden_slabs", slab);
-		addBlockTag(pack, "wooden_fences", fence);
-		addBlockTag(pack, "fence_gates", gate);
-		addBlockTag(pack, "wooden_doors", door);
-		addBlockTag(pack, "wooden_trapdoors", trapdoor);
-		addBlockTag(pack, "wooden_buttons", button);
-		addBlockTag(pack, "wooden_pressure_plates", pressurePlate);
-		addBlockTag(pack, "leaves", leaves);
-		addBlockTag(pack, "saplings", sapling);
-		addBlockTag(pack, "mineable/axe", log, strippedLog, wood, strippedWood, planks, stairs, slab, fence, gate, door, trapdoor, button, pressurePlate);
-	}
-
-	private static void addCommonStoneTags(RuntimeResourcePack pack) {
-		Identifier stone = Identifier.fromNamespaceAndPath(MOD_ID, "material_stone");
-		Identifier stoneWall = Identifier.fromNamespaceAndPath(MOD_ID, "material_stone_wall");
-		Identifier stoneBricks = Identifier.fromNamespaceAndPath(MOD_ID, "material_stone_bricks");
-		Identifier stoneStairs = Identifier.fromNamespaceAndPath(MOD_ID, "material_stone_stairs");
-		Identifier stoneSlab = Identifier.fromNamespaceAndPath(MOD_ID, "material_stone_slab");
-		Identifier stoneBrickWall = Identifier.fromNamespaceAndPath(MOD_ID, "material_stone_brick_wall");
-		Identifier polished = Identifier.fromNamespaceAndPath(MOD_ID, "material_polished_stone");
-		Identifier polishedStairs = Identifier.fromNamespaceAndPath(MOD_ID, "material_polished_stone_stairs");
-		Identifier polishedSlab = Identifier.fromNamespaceAndPath(MOD_ID, "material_polished_stone_slab");
-		Identifier polishedWall = Identifier.fromNamespaceAndPath(MOD_ID, "material_polished_stone_wall");
-		Identifier chiseled = Identifier.fromNamespaceAndPath(MOD_ID, "material_chiseled_stone");
-		Identifier tiles = Identifier.fromNamespaceAndPath(MOD_ID, "material_stone_tiles");
-
-		addItemTag(pack, "walls", stoneWall, stoneBrickWall, polishedWall);
-		addItemTag(pack, "stairs", stoneStairs, polishedStairs);
-		addItemTag(pack, "slabs", stoneSlab, polishedSlab);
-
-		addBlockTag(pack, "walls", stoneWall, stoneBrickWall, polishedWall);
-		addBlockTag(pack, "stairs", stoneStairs, polishedStairs);
-		addBlockTag(pack, "slabs", stoneSlab, polishedSlab);
-		addBlockTag(pack, "mineable/pickaxe", stone, stoneWall, stoneBricks, stoneStairs, stoneSlab,
+		tagBlock("walls", stoneWall, stoneBrickWall, polishedWall);
+		tagBlock("stairs", stoneStairs, polishedStairs);
+		tagBlock("slabs", stoneSlab, polishedSlab);
+		tagBlock("mineable/pickaxe", stone, stoneWall, stoneBricks, stoneStairs, stoneSlab,
 				stoneBrickWall, polished, polishedStairs, polishedSlab, polishedWall, chiseled, tiles);
-		addBlockTag(pack, "needs_stone_tool", stone, stoneWall, stoneBricks, stoneStairs, stoneSlab,
+		tagBlock("needs_stone_tool", stone, stoneWall, stoneBricks, stoneStairs, stoneSlab,
 				stoneBrickWall, polished, polishedStairs, polishedSlab, polishedWall, chiseled, tiles);
 	}
 
-	private static void addItemTag(RuntimeResourcePack pack, String path, Identifier... values) {
-		pack.addTag(Identifier.fromNamespaceAndPath("minecraft", "item/" + path), Tag.of(values));
+	private static void addWoodTags(String name) {
+		Identifier log = MaterialShape.LOG.blockId(name);
+		Identifier strippedLog = MaterialShape.STRIPPED_LOG.blockId(name);
+		Identifier wood = MaterialShape.WOOD.blockId(name);
+		Identifier strippedWood = MaterialShape.STRIPPED_WOOD.blockId(name);
+		Identifier planks = MaterialShape.PLANKS.blockId(name);
+		Identifier stairs = MaterialShape.STAIRS.blockId(name);
+		Identifier slab = MaterialShape.SLAB.blockId(name);
+		Identifier fence = MaterialShape.FENCE.blockId(name);
+		Identifier gate = MaterialShape.FENCE_GATE.blockId(name);
+		Identifier door = MaterialShape.DOOR.blockId(name);
+		Identifier trapdoor = MaterialShape.TRAPDOOR.blockId(name);
+		Identifier button = MaterialShape.BUTTON.blockId(name);
+		Identifier pressurePlate = MaterialShape.PRESSURE_PLATE.blockId(name);
+
+		tagItem("planks", planks);
+		tagItem("logs", log, strippedLog, wood, strippedWood);
+		tagItem("logs_that_burn", log, strippedLog, wood, strippedWood);
+		tagItem("wooden_stairs", stairs);
+		tagItem("wooden_slabs", slab);
+		tagItem("wooden_fences", fence);
+		tagItem("fence_gates", gate);
+		tagItem("wooden_doors", door);
+		tagItem("wooden_trapdoors", trapdoor);
+		tagItem("wooden_buttons", button);
+		tagItem("wooden_pressure_plates", pressurePlate);
+
+		tagBlock("planks", planks);
+		tagBlock("logs", log, strippedLog, wood, strippedWood);
+		tagBlock("logs_that_burn", log, strippedLog, wood, strippedWood);
+		tagBlock("prevents_nearby_leaf_decay", log, strippedLog, wood, strippedWood);
+		tagBlock("dolphin_jump", log, strippedLog, wood, strippedWood);
+		tagBlock("causes_suffocation", log, strippedLog, wood, strippedWood);
+		tagBlock("blocks_motion_in_heightmap", log, strippedLog, wood, strippedWood);
+		tagBlock("parrots_spawnable_on", log, strippedLog, wood, strippedWood);
+		tagBlock("lava_pool_stone_cannot_replace", log, strippedLog, wood, strippedWood);
+		tagBlock("replaceable_by_trees", log, strippedLog, wood, strippedWood);
+		tagBlock("blocks_motion_no_leaves", log, strippedLog, wood, strippedWood);
+		tagBlock("blocks_motion_in_heightmap_no_leaves", log, strippedLog, wood, strippedWood);
+		tagBlock("entities_can_teleport_to", log, strippedLog, wood, strippedWood);
+		tagBlock("blocks_motion", log, strippedLog, wood, strippedWood);
+		tagBlock("blocks_fluid_flow", log, strippedLog, wood, strippedWood);
+		tagBlock("blocks_lava_fire_spread", log, strippedLog, wood, strippedWood);
+		tagBlock("completes_find_tree_tutorial", log, strippedLog, wood, strippedWood);
+		tagBlock("snaps_goat_horn", log, strippedLog, wood, strippedWood);
+		tagBlock("ice_melts_when_destroyed_above", log, strippedLog, wood, strippedWood);
+		tagCommonBlock("natural_logs", log);
+		tagBlock("wooden_stairs", stairs);
+		tagBlock("wooden_slabs", slab);
+		tagBlock("wooden_fences", fence);
+		tagBlock("fence_gates", gate);
+		tagBlock("wooden_doors", door);
+		tagBlock("wooden_trapdoors", trapdoor);
+		tagBlock("wooden_buttons", button);
+		tagBlock("wooden_pressure_plates", pressurePlate);
+		tagBlock("mineable/axe", log, strippedLog, wood, strippedWood, planks, stairs, slab, fence, gate, door, trapdoor, button, pressurePlate);
 	}
 
-	private static void addBlockTag(RuntimeResourcePack pack, String path, Identifier... values) {
-		pack.addTag(Identifier.fromNamespaceAndPath("minecraft", "block/" + path), Tag.of(values));
+	private static void tagItem(String path, Identifier... values) {
+		tag(Identifier.fromNamespaceAndPath("minecraft", "item/" + path), values);
 	}
 
-	private static void addCommonBlockTag(RuntimeResourcePack pack, String path, Identifier... values) {
-		pack.addTag(Identifier.fromNamespaceAndPath("c", "block/" + path), Tag.of(values));
+	private static void tagBlock(String path, Identifier... values) {
+		tag(Identifier.fromNamespaceAndPath("minecraft", "block/" + path), values);
 	}
 
-	private static void addStoneRecipes(RuntimeResourcePack pack, int idx) {
-		addShapedRecipe(pack, "material_stone_wall_" + idx,
+	private static void tagCommonBlock(String path, Identifier... values) {
+		tag(Identifier.fromNamespaceAndPath("c", "block/" + path), values);
+	}
+
+	private static void tag(Identifier tagId, Identifier... values) {
+		List<Identifier> list = TAG_VALUES.computeIfAbsent(tagId, k -> new ArrayList<>());
+		for (Identifier value : values) {
+			if (!list.contains(value)) {
+				list.add(value);
+			}
+		}
+	}
+
+	// ---------------------------------------------------------------------
+	// Recipes (plain per-block ids - no material_index components anymore)
+	// ---------------------------------------------------------------------
+
+	private static void addStoneRecipes(RuntimeResourcePack pack, String name) {
+		addShapedRecipe(pack, recipeId(MaterialShape.STONE_WALL, name),
 				List.of("###", "###"),
-				Map.of("#", componentIngredient("material_stone", idx)),
-				componentResult("material_stone_wall", idx, 6));
-		addShapedRecipe(pack, "material_stone_bricks_from_stone_" + idx,
+				Map.of("#", shapeIngredient(MaterialShape.STONE, name)),
+				shapeResult(MaterialShape.STONE_WALL, name, 6));
+		addShapedRecipe(pack, recipeId(MaterialShape.STONE_BRICKS, name) + "_from_stone",
 				List.of("##", "##"),
-				Map.of("#", componentIngredient("material_stone", idx)),
-				componentResult("material_stone_bricks", idx, 4));
-		addShapedRecipe(pack, "material_stone_stairs_" + idx,
+				Map.of("#", shapeIngredient(MaterialShape.STONE, name)),
+				shapeResult(MaterialShape.STONE_BRICKS, name, 4));
+		addShapedRecipe(pack, recipeId(MaterialShape.STONE_STAIRS, name),
 				List.of("#  ", "## ", "###"),
-				Map.of("#", componentIngredient("material_stone_bricks", idx)),
-				componentResult("material_stone_stairs", idx, 4));
-		addShapedRecipe(pack, "material_stone_slab_" + idx,
+				Map.of("#", shapeIngredient(MaterialShape.STONE_BRICKS, name)),
+				shapeResult(MaterialShape.STONE_STAIRS, name, 4));
+		addShapedRecipe(pack, recipeId(MaterialShape.STONE_SLAB, name),
 				List.of("###"),
-				Map.of("#", componentIngredient("material_stone_bricks", idx)),
-				componentResult("material_stone_slab", idx, 6));
-		addShapedRecipe(pack, "material_stone_brick_wall_" + idx,
+				Map.of("#", shapeIngredient(MaterialShape.STONE_BRICKS, name)),
+				shapeResult(MaterialShape.STONE_SLAB, name, 6));
+		addShapedRecipe(pack, recipeId(MaterialShape.STONE_BRICK_WALL, name),
 				List.of("###", "###"),
-				Map.of("#", componentIngredient("material_stone_bricks", idx)),
-				componentResult("material_stone_brick_wall", idx, 6));
-		addShapedRecipe(pack, "material_polished_stone_from_stone_" + idx,
+				Map.of("#", shapeIngredient(MaterialShape.STONE_BRICKS, name)),
+				shapeResult(MaterialShape.STONE_BRICK_WALL, name, 6));
+		addShapedRecipe(pack, recipeId(MaterialShape.POLISHED_STONE, name) + "_from_stone",
 				List.of("##", "##"),
-				Map.of("#", componentIngredient("material_stone", idx)),
-				componentResult("material_polished_stone", idx, 4));
-		addShapedRecipe(pack, "material_polished_stone_stairs_" + idx,
+				Map.of("#", shapeIngredient(MaterialShape.STONE, name)),
+				shapeResult(MaterialShape.POLISHED_STONE, name, 4));
+		addShapedRecipe(pack, recipeId(MaterialShape.POLISHED_STONE_STAIRS, name),
 				List.of("#  ", "## ", "###"),
-				Map.of("#", componentIngredient("material_polished_stone", idx)),
-				componentResult("material_polished_stone_stairs", idx, 4));
-		addShapedRecipe(pack, "material_polished_stone_slab_" + idx,
+				Map.of("#", shapeIngredient(MaterialShape.POLISHED_STONE, name)),
+				shapeResult(MaterialShape.POLISHED_STONE_STAIRS, name, 4));
+		addShapedRecipe(pack, recipeId(MaterialShape.POLISHED_STONE_SLAB, name),
 				List.of("###"),
-				Map.of("#", componentIngredient("material_polished_stone", idx)),
-				componentResult("material_polished_stone_slab", idx, 6));
-		addShapedRecipe(pack, "material_polished_stone_wall_" + idx,
+				Map.of("#", shapeIngredient(MaterialShape.POLISHED_STONE, name)),
+				shapeResult(MaterialShape.POLISHED_STONE_SLAB, name, 6));
+		addShapedRecipe(pack, recipeId(MaterialShape.POLISHED_STONE_WALL, name),
 				List.of("###", "###"),
-				Map.of("#", componentIngredient("material_polished_stone", idx)),
-				componentResult("material_polished_stone_wall", idx, 6));
-		addShapedRecipe(pack, "material_chiseled_stone_from_slabs_" + idx,
+				Map.of("#", shapeIngredient(MaterialShape.POLISHED_STONE, name)),
+				shapeResult(MaterialShape.POLISHED_STONE_WALL, name, 6));
+		addShapedRecipe(pack, recipeId(MaterialShape.CHISELED_STONE, name) + "_from_slabs",
 				List.of("#", "#"),
-				Map.of("#", componentIngredient("material_stone_slab", idx)),
-				componentResult("material_chiseled_stone", idx, 1));
-		addShapedRecipe(pack, "material_stone_tiles_from_polished_" + idx,
+				Map.of("#", shapeIngredient(MaterialShape.STONE_SLAB, name)),
+				shapeResult(MaterialShape.CHISELED_STONE, name, 1));
+		addShapedRecipe(pack, recipeId(MaterialShape.STONE_TILES, name) + "_from_polished",
 				List.of("##", "##"),
-				Map.of("#", componentIngredient("material_polished_stone", idx)),
-				componentResult("material_stone_tiles", idx, 4));
+				Map.of("#", shapeIngredient(MaterialShape.POLISHED_STONE, name)),
+				shapeResult(MaterialShape.STONE_TILES, name, 4));
 	}
 
-	private static void addWoodRecipes(RuntimeResourcePack pack, int idx) {
-		for (String input : List.of("material_log", "material_stripped_log", "material_wood", "material_stripped_wood")) {
-			addShapelessRecipe(pack, "material_planks_from_" + input + "_" + idx,
-					List.of(componentIngredient(input, idx)),
-					componentResult("material_planks", idx, 4));
+	private static void addWoodRecipes(RuntimeResourcePack pack, String name) {
+		for (MaterialShape input : List.of(MaterialShape.LOG, MaterialShape.STRIPPED_LOG, MaterialShape.WOOD, MaterialShape.STRIPPED_WOOD)) {
+			addShapelessRecipe(pack, recipeId(MaterialShape.PLANKS, name) + "_from_" + input.shapeId(),
+					List.of(shapeIngredient(input, name)),
+					shapeResult(MaterialShape.PLANKS, name, 4));
 		}
 
-		addShapedRecipe(pack, "material_wood_" + idx,
+		addShapedRecipe(pack, recipeId(MaterialShape.WOOD, name),
 				List.of("##", "##"),
-				Map.of("#", componentIngredient("material_log", idx)),
-				componentResult("material_wood", idx, 3));
-		addShapedRecipe(pack, "material_stripped_wood_" + idx,
+				Map.of("#", shapeIngredient(MaterialShape.LOG, name)),
+				shapeResult(MaterialShape.WOOD, name, 3));
+		addShapedRecipe(pack, recipeId(MaterialShape.STRIPPED_WOOD, name),
 				List.of("##", "##"),
-				Map.of("#", componentIngredient("material_stripped_log", idx)),
-				componentResult("material_stripped_wood", idx, 3));
-		addShapedRecipe(pack, "material_stairs_" + idx,
+				Map.of("#", shapeIngredient(MaterialShape.STRIPPED_LOG, name)),
+				shapeResult(MaterialShape.STRIPPED_WOOD, name, 3));
+		addShapedRecipe(pack, recipeId(MaterialShape.STAIRS, name),
 				List.of("#  ", "## ", "###"),
-				Map.of("#", componentIngredient("material_planks", idx)),
-				componentResult("material_stairs", idx, 4));
-		addShapedRecipe(pack, "material_slab_" + idx,
+				Map.of("#", shapeIngredient(MaterialShape.PLANKS, name)),
+				shapeResult(MaterialShape.STAIRS, name, 4));
+		addShapedRecipe(pack, recipeId(MaterialShape.SLAB, name),
 				List.of("###"),
-				Map.of("#", componentIngredient("material_planks", idx)),
-				componentResult("material_slab", idx, 6));
-		addShapedRecipe(pack, "material_fence_" + idx,
+				Map.of("#", shapeIngredient(MaterialShape.PLANKS, name)),
+				shapeResult(MaterialShape.SLAB, name, 6));
+		addShapedRecipe(pack, recipeId(MaterialShape.FENCE, name),
 				List.of("#S#", "#S#"),
-				Map.of("#", componentIngredient("material_planks", idx), "S", itemIngredient("minecraft:stick")),
-				componentResult("material_fence", idx, 3));
-		addShapedRecipe(pack, "material_fence_gate_" + idx,
+				Map.of("#", shapeIngredient(MaterialShape.PLANKS, name), "S", itemIngredient("minecraft:stick")),
+				shapeResult(MaterialShape.FENCE, name, 3));
+		addShapedRecipe(pack, recipeId(MaterialShape.FENCE_GATE, name),
 				List.of("S#S", "S#S"),
-				Map.of("#", componentIngredient("material_planks", idx), "S", itemIngredient("minecraft:stick")),
-				componentResult("material_fence_gate", idx, 1));
-		addShapedRecipe(pack, "material_door_" + idx,
+				Map.of("#", shapeIngredient(MaterialShape.PLANKS, name), "S", itemIngredient("minecraft:stick")),
+				shapeResult(MaterialShape.FENCE_GATE, name, 1));
+		addShapedRecipe(pack, recipeId(MaterialShape.DOOR, name),
 				List.of("##", "##", "##"),
-				Map.of("#", componentIngredient("material_planks", idx)),
-				componentResult("material_door", idx, 3));
-		addShapedRecipe(pack, "material_trapdoor_" + idx,
+				Map.of("#", shapeIngredient(MaterialShape.PLANKS, name)),
+				shapeResult(MaterialShape.DOOR, name, 3));
+		addShapedRecipe(pack, recipeId(MaterialShape.TRAPDOOR, name),
 				List.of("###", "###"),
-				Map.of("#", componentIngredient("material_planks", idx)),
-				componentResult("material_trapdoor", idx, 2));
-		addShapelessRecipe(pack, "material_button_" + idx,
-				List.of(componentIngredient("material_planks", idx)),
-				componentResult("material_button", idx, 1));
-		addShapedRecipe(pack, "material_pressure_plate_" + idx,
+				Map.of("#", shapeIngredient(MaterialShape.PLANKS, name)),
+				shapeResult(MaterialShape.TRAPDOOR, name, 2));
+		addShapelessRecipe(pack, recipeId(MaterialShape.BUTTON, name),
+				List.of(shapeIngredient(MaterialShape.PLANKS, name)),
+				shapeResult(MaterialShape.BUTTON, name, 1));
+		addShapedRecipe(pack, recipeId(MaterialShape.PRESSURE_PLATE, name),
 				List.of("##"),
-				Map.of("#", componentIngredient("material_planks", idx)),
-				componentResult("material_pressure_plate", idx, 1));
+				Map.of("#", shapeIngredient(MaterialShape.PLANKS, name)),
+				shapeResult(MaterialShape.PRESSURE_PLATE, name, 1));
 	}
 
-	private static Ingredient componentIngredient(String itemId, int idx) {
-		return Ingredient.fabricComponents(Identifier.fromNamespaceAndPath(MOD_ID, itemId),
-				components -> components.set(MATERIAL_INDEX_COMPONENT_PATH.toString(), idx));
+	/** Recipe file id matching the result block's registry path, e.g. {@code gromschist_wall}. */
+	private static String recipeId(MaterialShape shape, String name) {
+		return shape.blockId(name).getPath();
+	}
+
+	private static Ingredient shapeIngredient(MaterialShape shape, String name) {
+		return Ingredient.ingredient().item(shape.blockId(name));
 	}
 
 	private static Ingredient itemIngredient(String itemId) {
 		return Ingredient.ingredient().item(Identifier.parse(itemId));
 	}
 
-	private static Result componentResult(String itemId, int idx, int count) {
-		return Result.stackedResult(Identifier.fromNamespaceAndPath(MOD_ID, itemId), count)
-				.components(components -> components.set(MATERIAL_INDEX_COMPONENT_PATH.toString(), idx));
+	private static Result shapeResult(MaterialShape shape, String name, int count) {
+		return Result.stackedResult(shape.blockId(name), count);
 	}
 
 	private static void addShapedRecipe(RuntimeResourcePack pack, String id, List<String> pattern,
-										Map<String, Ingredient> key, Result result) {
+	                                    Map<String, Ingredient> key, Result result) {
 		Keys keys = Keys.keys();
 		key.forEach(keys::key);
-		pack.addRecipe(Identifier.fromNamespaceAndPath(MOD_ID, id),
+		pack.addRecipe(modId(id),
 				Recipe.shaped(Pattern.pattern(pattern.toArray(String[]::new)), keys, result));
 	}
 
 	private static void addShapelessRecipe(RuntimeResourcePack pack, String id, List<Ingredient> ingredients,
-										   Result result) {
-		pack.addRecipe(Identifier.fromNamespaceAndPath(MOD_ID, id),
+	                                       Result result) {
+		pack.addRecipe(modId(id),
 				Recipe.shapeless(Ingredients.ingredients().addAll(ingredients), result));
 	}
 }

@@ -9,6 +9,9 @@ import java.util.Collection;
 import java.util.Random;
 import java.util.stream.Collectors;
 
+import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.MOD_ID;
+import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.modId;
+
 /**
  * First-pass "progression" content: one simple jigsaw structure per dimension, themed
  * by terrain profile + biome theme, referencing this mod's own hand-authored ruin structure
@@ -24,8 +27,6 @@ import java.util.stream.Collectors;
  * Raw JSON matching the verified vanilla shape sidesteps that bug entirely.
  */
 final class StructureGenerator {
-
-	private static final String MOD_ID = "geogenesis_dimensions";
 
 	private StructureGenerator() {}
 
@@ -108,7 +109,7 @@ final class StructureGenerator {
 	}
 
 	private static void addJson(RuntimeResourcePack rrp, String path, String json) {
-		Identifier id = Identifier.fromNamespaceAndPath(MOD_ID, path + ".json");
+		Identifier id = modId(path + ".json");
 		rrp.addResource(PackType.SERVER_DATA, id, json.getBytes(StandardCharsets.UTF_8));
 	}
 

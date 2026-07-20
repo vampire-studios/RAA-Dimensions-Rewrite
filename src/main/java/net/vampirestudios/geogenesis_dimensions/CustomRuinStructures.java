@@ -10,6 +10,9 @@ import net.vampirestudios.packwright.api.RuntimeResourcePack;
 import java.util.ArrayList;
 import java.util.List;
 
+import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.MOD_ID;
+import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.modId;
+
 /**
  * Authors this mod's own small ruin structures in code (no vanilla structure files
  * referenced), one per {@link StructureGenerator} ruin theme family. A single shared
@@ -18,8 +21,6 @@ import java.util.List;
  * per-family theming already used elsewhere in this mod.
  */
 final class CustomRuinStructures {
-
-	private static final String MOD_ID = "geogenesis_dimensions";
 
 	record Theme(String name, BlockState wall, BlockState accent, BlockState floor) {}
 
@@ -48,7 +49,7 @@ final class CustomRuinStructures {
 	}
 
 	static Identifier structureId(Theme theme) {
-		return Identifier.fromNamespaceAndPath(MOD_ID, "structure/ruins/" + theme.name() + ".nbt");
+		return modId("structure/ruins/" + theme.name() + ".nbt");
 	}
 
 	/** The identifier to reference from a template_pool's "location" (namespace:path, no extension). */

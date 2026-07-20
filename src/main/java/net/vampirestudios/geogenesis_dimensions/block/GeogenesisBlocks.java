@@ -25,6 +25,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.MOD_ID;
+import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.modId;
+
 /**
  * Block/item registration for the {@link PortalMechanism#FRAME} skins (7, fixed at
  * mod-init since block registries can't scale with the per-world dynamic dimension
@@ -33,8 +36,6 @@ import java.util.Map;
  * the RING/SHRINE mechanism blocks. All reuse existing vanilla textures - no new art.
  */
 public final class GeogenesisBlocks {
-
-	public static final String MOD_ID = "geogenesis_dimensions";
 
 	public static Block FRAME_TEMPERATE, FRAME_ARID, FRAME_TROPICAL, FRAME_FROZEN,
 			FRAME_SWAMPY, FRAME_SKY_END, FRAME_INFERNAL;
@@ -112,29 +113,28 @@ public final class GeogenesisBlocks {
 
 	public static void generateDataResources(RuntimeResourcePack pack) {
 		FRAME_TEXTURES.forEach((path, texture) -> {
-			Identifier blockId = Identifier.fromNamespaceAndPath(MOD_ID, path);
-			pack.addLootTable(Identifier.fromNamespaceAndPath(MOD_ID, "blocks/" + path),
+			Identifier blockId = modId(path);
+			pack.addLootTable(modId("blocks/" + path),
 					LootTable.droppingSurvivesExplosion(blockId));
 		});
 
-		pack.addLootTable(Identifier.fromNamespaceAndPath(MOD_ID, "blocks/ring_socket"),
-				LootTable.droppingSurvivesExplosion(Identifier.fromNamespaceAndPath(MOD_ID, "ring_socket")));
-		pack.addLootTable(Identifier.fromNamespaceAndPath(MOD_ID, "blocks/shrine_portal"),
-				LootTable.droppingSurvivesExplosion(Identifier.fromNamespaceAndPath(MOD_ID, "shrine_portal")));
+		pack.addLootTable(modId("blocks/ring_socket"),
+				LootTable.droppingSurvivesExplosion(modId("ring_socket")));
+		pack.addLootTable(modId("blocks/shrine_portal"),
+				LootTable.droppingSurvivesExplosion(modId("shrine_portal")));
 
 		PortalItems.generateDataResources(pack);
-		ParametricMaterialBlocks.generateResources(pack);
 	}
 
 	public static void generateClientResources(RuntimeResourcePack pack) {
 		FRAME_TEXTURES.forEach((path, texture) -> {
-			Identifier modelId = Identifier.fromNamespaceAndPath(MOD_ID, "block/" + path);
-			Identifier itemModelId = Identifier.fromNamespaceAndPath(MOD_ID, "item/" + path);
-			Identifier blockId = Identifier.fromNamespaceAndPath(MOD_ID, path);
+			Identifier modelId = modId("block/" + path);
+			Identifier itemModelId = modId("item/" + path);
+			Identifier blockId = modId(path);
 
 			pack.addModel(Model.cubeAll(texture), modelId);
 			pack.addModel(Model.model(modelId), itemModelId);
-			pack.addItemModelInfo(new ItemModelDefinition(ItemModel.model(modelId)), Identifier.fromNamespaceAndPath(MOD_ID, path));
+			pack.addItemModelInfo(new ItemModelDefinition(ItemModel.model(modelId)), modId(path));
 			pack.addBlockState(BlockState.state(BlockState.variant(BlockState.model(modelId))), blockId);
 		});
 
@@ -143,31 +143,31 @@ public final class GeogenesisBlocks {
 		for (int portalIndex = 0; portalIndex <= 254; portalIndex++) {
 			portalVariant.put("portal_index", portalIndex, portalModel);
 		}
-		pack.addBlockState(BlockState.state(portalVariant), Identifier.fromNamespaceAndPath(MOD_ID, "dimensional_portal"));
+		pack.addBlockState(BlockState.state(portalVariant), modId("dimensional_portal"));
 
-		Identifier ringUnfilledModel = Identifier.fromNamespaceAndPath(MOD_ID, "block/ring_socket_unfilled");
-		Identifier ringFilledModel = Identifier.fromNamespaceAndPath(MOD_ID, "block/ring_socket_filled");
+		Identifier ringUnfilledModel = modId("block/ring_socket_unfilled");
+		Identifier ringFilledModel = modId("block/ring_socket_filled");
 		pack.addModel(Model.cubeAll(Identifier.withDefaultNamespace("block/chiseled_stone_bricks")), ringUnfilledModel);
 		pack.addModel(Model.cubeAll(Identifier.withDefaultNamespace("block/glowstone")), ringFilledModel);
 		Variant ringVariant = BlockState.variant();
 		ringVariant.put("filled", false, BlockState.model(ringUnfilledModel));
 		ringVariant.put("filled", true, BlockState.model(ringFilledModel));
-		pack.addBlockState(BlockState.state(ringVariant), Identifier.fromNamespaceAndPath(MOD_ID, "ring_socket"));
-		pack.addModel(Model.model(ringUnfilledModel), Identifier.fromNamespaceAndPath(MOD_ID, "item/ring_socket"));
-		pack.addItemModelInfo(new ItemModelDefinition(ItemModel.model(ringUnfilledModel)), Identifier.fromNamespaceAndPath(MOD_ID, "ring_socket"));
+		pack.addBlockState(BlockState.state(ringVariant), modId("ring_socket"));
+		pack.addModel(Model.model(ringUnfilledModel), modId("item/ring_socket"));
+		pack.addItemModelInfo(new ItemModelDefinition(ItemModel.model(ringUnfilledModel)), modId("ring_socket"));
 
-		Identifier shrineModel = Identifier.fromNamespaceAndPath(MOD_ID, "block/shrine_portal");
+		Identifier shrineModel = modId("block/shrine_portal");
 		pack.addModel(Model.cubeAll(Identifier.withDefaultNamespace("block/crying_obsidian")), shrineModel);
 		pack.addBlockState(BlockState.state(BlockState.variant(BlockState.model(shrineModel))),
-				Identifier.fromNamespaceAndPath(MOD_ID, "shrine_portal"));
-		pack.addModel(Model.model(shrineModel), Identifier.fromNamespaceAndPath(MOD_ID, "item/shrine_portal"));
-		pack.addItemModelInfo(new ItemModelDefinition(ItemModel.model(shrineModel)), Identifier.fromNamespaceAndPath(MOD_ID, "shrine_portal"));
+				modId("shrine_portal"));
+		pack.addModel(Model.model(shrineModel), modId("item/shrine_portal"));
+		pack.addItemModelInfo(new ItemModelDefinition(ItemModel.model(shrineModel)), modId("shrine_portal"));
 
 		PortalItems.generateResources(pack);
 	}
 
 	public static void addClientLangEntries(Lang lang) {
-		lang.itemGroup(Identifier.fromNamespaceAndPath(MOD_ID, "main"), "Geogenesis Dimensions");
+		lang.itemGroup(modId("main"), "Geogenesis Dimensions");
 
 		addBlockItemLang(lang, "frame_temperate", "Temperate Dimension Frame");
 		addBlockItemLang(lang, "frame_arid", "Arid Dimension Frame");
@@ -179,47 +179,21 @@ public final class GeogenesisBlocks {
 		addBlockItemLang(lang, "ring_socket", "Dimensional Ring Socket");
 		addBlockItemLang(lang, "shrine_portal", "Dimensional Shrine");
 
-		addBlockItemLang(lang, "material_stone", "Dimensional Stone");
-		addBlockItemLang(lang, "material_stone_wall", "Dimensional Stone Wall");
-		addBlockItemLang(lang, "material_stone_bricks", "Dimensional Stone Bricks");
-		addBlockItemLang(lang, "material_stone_stairs", "Dimensional Stone Brick Stairs");
-		addBlockItemLang(lang, "material_stone_slab", "Dimensional Stone Brick Slab");
-		addBlockItemLang(lang, "material_stone_brick_wall", "Dimensional Stone Brick Wall");
-		addBlockItemLang(lang, "material_polished_stone", "Dimensional Polished Stone");
-		addBlockItemLang(lang, "material_polished_stone_stairs", "Dimensional Polished Stone Stairs");
-		addBlockItemLang(lang, "material_polished_stone_slab", "Dimensional Polished Stone Slab");
-		addBlockItemLang(lang, "material_polished_stone_wall", "Dimensional Polished Stone Wall");
-		addBlockItemLang(lang, "material_chiseled_stone", "Dimensional Chiseled Stone");
-		addBlockItemLang(lang, "material_stone_tiles", "Dimensional Stone Tiles");
-		addBlockItemLang(lang, "material_log", "Dimensional Log");
-		addBlockItemLang(lang, "material_stripped_log", "Stripped Dimensional Log");
-		addBlockItemLang(lang, "material_wood", "Dimensional Wood");
-		addBlockItemLang(lang, "material_stripped_wood", "Stripped Dimensional Wood");
-		addBlockItemLang(lang, "material_planks", "Dimensional Planks");
-		addBlockItemLang(lang, "material_stairs", "Dimensional Stairs");
-		addBlockItemLang(lang, "material_slab", "Dimensional Slab");
-		addBlockItemLang(lang, "material_fence", "Dimensional Fence");
-		addBlockItemLang(lang, "material_fence_gate", "Dimensional Fence Gate");
-		addBlockItemLang(lang, "material_door", "Dimensional Door");
-		addBlockItemLang(lang, "material_trapdoor", "Dimensional Trapdoor");
-		addBlockItemLang(lang, "material_button", "Dimensional Button");
-		addBlockItemLang(lang, "material_pressure_plate", "Dimensional Pressure Plate");
-		addBlockItemLang(lang, "material_leaves", "Dimensional Leaves");
-		addBlockItemLang(lang, "material_sapling", "Dimensional Sapling");
+		// Per-material block/item lang entries are generated by MaterialAllocator per world.
 
-		lang.item(Identifier.fromNamespaceAndPath(MOD_ID, "portal_key"), "Dimensional Key");
-		lang.item(Identifier.fromNamespaceAndPath(MOD_ID, "portal_locator"), "Portal Locator");
-		lang.entry("item.geogenesis_dimensions.portal_locator.found", "Nearest dimensional shrine: %s, %s");
-		lang.entry("item.geogenesis_dimensions.portal_locator.not_found", "No dimensional shrine found nearby");
-		lang.entry("item.geogenesis_dimensions.portal_locator.not_overworld", "Dimensional shrines are only tracked in the Overworld");
+		lang.item(modId("portal_key"), "Dimensional Key");
+		lang.item(modId("portal_locator"), "Portal Locator");
+		lang.entry("item." + MOD_ID + ".portal_locator.found", "Nearest dimensional shrine: %s, %s");
+		lang.entry("item." + MOD_ID + ".portal_locator.not_found", "No dimensional shrine found nearby");
+		lang.entry("item." + MOD_ID + ".portal_locator.not_overworld", "Dimensional shrines are only tracked in the Overworld");
 	}
 
 	public static void writeClientLang(RuntimeResourcePack pack, Lang lang) {
-		pack.addLang(Identifier.fromNamespaceAndPath(MOD_ID, "en_us"), lang);
+		pack.addLang(modId("en_us"), lang);
 	}
 
 	private static void addBlockItemLang(Lang lang, String id, String name) {
-		Identifier identifier = Identifier.fromNamespaceAndPath(MOD_ID, id);
+		Identifier identifier = modId(id);
 		lang.block(identifier, name);
 		lang.item(identifier, name);
 	}
@@ -229,19 +203,19 @@ public final class GeogenesisBlocks {
 	}
 
 	private static Block regBlock(String id, BlockBehaviour.Properties properties) {
-		Identifier identifier = Identifier.fromNamespaceAndPath(MOD_ID, id);
+		Identifier identifier = modId(id);
 		return Registry.register(BuiltInRegistries.BLOCK, identifier,
 				new Block(properties.setId(ResourceKey.create(Registries.BLOCK, identifier))));
 	}
 
 	private static Block regBlockNoItem(String id, java.util.function.Function<BlockBehaviour.Properties, Block> factory, BlockBehaviour.Properties properties) {
-		Identifier identifier = Identifier.fromNamespaceAndPath(MOD_ID, id);
+		Identifier identifier = modId(id);
 		return Registry.register(BuiltInRegistries.BLOCK, identifier,
 				factory.apply(properties.setId(ResourceKey.create(Registries.BLOCK, identifier))));
 	}
 
 	private static Item regBlockItem(String id, Block block) {
-		Identifier identifier = Identifier.fromNamespaceAndPath(MOD_ID, id);
+		Identifier identifier = modId(id);
 		return Registry.register(BuiltInRegistries.ITEM, identifier,
 				new BlockItem(block, new Item.Properties().setId(ResourceKey.create(Registries.ITEM, identifier))));
 	}

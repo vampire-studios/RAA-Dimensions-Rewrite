@@ -12,32 +12,41 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.world.level.Level;
 import net.vampirestudios.geogenesis_dimensions.api.DimensionRegistryEvents;
-import net.vampirestudios.geogenesis_dimensions.block.GeogenesisCreativeTabs;
-import net.vampirestudios.geogenesis_dimensions.block.GeogenesisBlocks;
-import net.vampirestudios.geogenesis_dimensions.block.ParametricMaterialBlocks;
-import net.vampirestudios.geogenesis_dimensions.block.PortalActivationHandler;
-import net.vampirestudios.geogenesis_dimensions.block.PortalItems;
+import net.vampirestudios.geogenesis_dimensions.block.*;
 import net.vampirestudios.geogenesis_dimensions.material.MaterialAllocator;
+import net.vampirestudios.geogenesis_dimensions.material.MaterialRoster;
+import net.vampirestudios.geogenesis_dimensions.registry.MaterialSeed;
 import net.vampirestudios.packwright.api.RuntimeResourcePack;
 import net.vampirestudios.packwright.api.SidedPackwrightCallback;
 import net.vampirestudios.packwright.assets.lang.Lang;
+import net.vampirestudios.packwright.data.tags.Tag;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
-import java.util.List;
-import java.util.Map;
-import java.util.Random;
+import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 
 public class GeogenesisDimensions implements ModInitializer {
-	public static MinecraftServer SERVER;
+	public static final String MOD_ID = "geogenesis_dimensions";
+	public static final Logger LOGGER = LogManager.getLogger("GeogenesisDimensions");
 
-	private static final AtomicReference<RuntimeResourcePack> CURRENT_DATA_PACK = new AtomicReference<>();
+	public static Identifier modId(String path) {
+		return Identifier.fromNamespaceAndPath(MOD_ID, path);
+	}
+
+	/**
+	 * Long-lived runtime data pack (RAA-Materials style): registered into every pack list
+	 * from mod init, and (re)filled by {@code generateForWorldSeed} <em>during</em> the
+	 * registry load - the resource manager holds a live reference, so content written
+	 * mid-load is visible to the same load's tag/registry/data reads.
+	 */
+	private static final RuntimeResourcePack DATA_PACK = RuntimeResourcePack.create(MOD_ID + ":runtime_data");
 	private static final AtomicReference<RuntimeResourcePack> PENDING_ASSET_PACK = new AtomicReference<>();
 	private static final AtomicReference<RuntimeResourcePack> CURRENT_ASSET_PACK = new AtomicReference<>();
 	private static final AtomicReference<Map<Identifier, com.google.gson.JsonElement>> PENDING_DIMENSIONS = new AtomicReference<>();
 	private static RuntimeResourcePack STATIC_ASSET_PACK;
 	private static volatile Long lastGeneratedSeed;
 	private static volatile List<ResourceKey<Level>> pendingPortalTargets = List.of();
-	private static volatile boolean serverStarted;
 	private static volatile int assetPackVersion;
 
 	@Override
@@ -50,27 +59,16 @@ public class GeogenesisDimensions implements ModInitializer {
 		GeogenesisCreativeTabs.init();
 		PortalActivationHandler.register();
 		STATIC_ASSET_PACK = buildStaticAssetPack();
+		initRuntimeDataPack();
 
-		ServerLifecycleEvents.SERVER_STARTING.register(server -> SERVER = server);
-		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
-			SERVER = null;
-			serverStarted = false;
-			clearGeneratedWorldState();
-		});
-		ServerLifecycleEvents.SERVER_STARTED.register(server -> {
-			serverStarted = true;
-			activateAssetPack(PENDING_ASSET_PACK.get(), server);
-			List<ResourceKey<Level>> targets = pendingPortalTargets;
-			ServerLevel overworld = server.overworld();
-			if (!targets.isEmpty()) {
-				PortalAttachments.setPortalTargets(overworld, targets);
-			}
-		});
+		ServerLifecycleEvents.SERVER_STOPPED.register(server -> clearGeneratedWorldState());
+		// SERVER_STARTED, not SERVER_STARTING: the worlds (server.overworld()) only
+		// exist after loadLevel(), and everything below needs them.
+		ServerLifecycleEvents.SERVER_STARTED.register(GeogenesisDimensions::onServerStarted);
 
 		SidedPackwrightCallback.AFTER_VANILLA.register((type, packs) -> {
 			if (type == PackType.SERVER_DATA) {
-				RuntimeResourcePack pack = CURRENT_DATA_PACK.get();
-				if (pack != null) packs.add(pack);
+				packs.add(DATA_PACK);
 				return;
 			}
 
@@ -105,6 +103,41 @@ public class GeogenesisDimensions implements ModInitializer {
 		});
 	}
 
+	private static void onServerStarted(MinecraftServer server) {
+		/*
+		 * Dimensions and materials must already have been generated and registered by
+		 * GeogenesisDimensionsLoader before Minecraft finishes loading its registries
+		 * and constructs the server.
+		 *
+		 * Server startup is far too late to register actual blocks and items.
+		 */
+		if (MaterialRoster.isEmpty()) {
+			LOGGER.error(
+					"[Geogenesis Dimensions] No materials were registered during world loading. "
+							+ "Generated content will be unavailable for this server session."
+			);
+			return;
+		}
+
+		/*
+		 * Persist the seed selected by the early world-loading hook. This lets
+		 * subsequent loads rebuild the same registry entries.
+		 */
+		MaterialSeed.persist(server);
+
+		ServerLevel overworld = server.overworld();
+		List<ResourceKey<Level>> targets = pendingPortalTargets;
+		if (!targets.isEmpty()) {
+			PortalAttachments.setPortalTargets(overworld, targets);
+		}
+
+		/*
+		 * Assets are not registry entries in the same way blocks and items are, so
+		 * they may be activated here and applied through a resource reload.
+		 */
+		activateAssetPack(PENDING_ASSET_PACK.get(), server);
+	}
+
 	public static int assetPackVersion() {
 		return assetPackVersion;
 	}
@@ -122,11 +155,28 @@ public class GeogenesisDimensions implements ModInitializer {
 		});
 	}
 
+	/**
+	 * RAA-Materials' {@code RRPGen.init()} equivalent: gives the long-lived data pack its
+	 * static content - and therefore its namespaces - at mod init.
+	 * {@code MultiPackResourceManager} snapshots each pack's namespaces when it is
+	 * constructed, so every namespace the seeded generation later writes into (our own,
+	 * plus the {@code minecraft}/{@code c} tag joins) must already exist in the pack
+	 * before the first resource manager is built, or the mid-load generated content
+	 * (noise settings, biomes, tags, ...) is invisible to that load.
+	 */
+	private static void initRuntimeDataPack() {
+		DATA_PACK.addDataPackMcmeta("Geogenesis Dimensions generated world data");
+		GeogenesisBlocks.generateDataResources(DATA_PACK);
+		// Empty merge-tags purely to anchor the minecraft/c namespaces; the seeded
+		// generation overwrites both files with the real values.
+		DATA_PACK.addTag(Identifier.fromNamespaceAndPath("minecraft", "block/planks"), Tag.tag());
+		DATA_PACK.addTag(Identifier.fromNamespaceAndPath("c", "block/natural_logs"), Tag.tag());
+	}
+
 	private static RuntimeResourcePack buildStaticAssetPack() {
-		RuntimeResourcePack pack = RuntimeResourcePack.create("geogenesis_dimensions:static_assets");
+		RuntimeResourcePack pack = RuntimeResourcePack.create(MOD_ID + ":static_assets");
 		pack.addResourcePackMcmeta("Geogenesis Dimensions static assets");
 		GeogenesisBlocks.generateClientResources(pack);
-		MaterialAllocator.generateFallbackClientResources(pack);
 		Lang lang = Lang.lang();
 		GeogenesisBlocks.addClientLangEntries(lang);
 		GeogenesisBlocks.writeClientLang(pack, lang);
@@ -135,7 +185,6 @@ public class GeogenesisDimensions implements ModInitializer {
 	}
 
 	private static void clearGeneratedWorldState() {
-		CURRENT_DATA_PACK.set(null);
 		PENDING_ASSET_PACK.set(null);
 		CURRENT_ASSET_PACK.set(null);
 		PENDING_DIMENSIONS.set(null);
@@ -145,95 +194,129 @@ public class GeogenesisDimensions implements ModInitializer {
 	}
 
 	/**
-	 * Builds the dimensions for the given world seed and makes them the pack that gets
-	 * added on the next {@code PackwrightCallback.AFTER_VANILLA} firing. Safe to call
-	 * multiple times; re-generating for the same seed twice in a row is a no-op.
+	 * Builds the dimensions and materials for the given generation seed, writing world
+	 * data into the long-lived {@link #DATA_PACK}. Called by
+	 * {@code GeogenesisDimensionsLoader} from inside {@code WorldLoader.load} with the
+	 * seed resolved by {@code MaterialSeed}. Safe to call multiple times;
+	 * re-generating for the same seed twice in a row is a no-op.
 	 */
 	public static synchronized void generateForWorldSeed(long seed) {
-		if (lastGeneratedSeed != null && lastGeneratedSeed == seed) return;
+		if (lastGeneratedSeed != null && lastGeneratedSeed == seed) {
+			return;
+		}
 
 		GeogenesisDimensionsConfig config = GeogenesisDimensionsConfig.active();
-		Random masterRandom = new Random(seed);
 
-		RuntimeResourcePack dataPack = RuntimeResourcePack.create("geogenesis_dimensions:data_" + seed);
-		RuntimeResourcePack assetPack = RuntimeResourcePack.create("geogenesis_dimensions:assets_" + seed);
+		// The long-lived data pack is already present in the pack list for the load
+		// currently running. Writing into it makes the generated content visible
+		// during this same load.
+		RuntimeResourcePack dataPack = DATA_PACK;
+		RuntimeResourcePack assetPack = RuntimeResourcePack.create(
+				MOD_ID + ":assets_" + seed
+		);
+
 		dataPack.addDataPackMcmeta("Geogenesis Dimensions generated world data");
 		assetPack.addResourcePackMcmeta("Geogenesis Dimensions generated assets");
 
 		if (config.structureSettings().themedRuinsEnabled()) {
 			StructureGenerator.registerRuinTemplates(dataPack);
 		}
-		OverworldPortalStructure.register(dataPack, new Random(seed ^ 0x4D6F64706F727461L));
+
+		OverworldPortalStructure.register(
+				dataPack,
+				randomFor(seed, "overworld_portal")
+		);
+
 		GeogenesisBlocks.generateDataResources(dataPack);
 		GeogenesisBlocks.generateClientResources(assetPack);
+
 		Lang clientLangEntries = Lang.lang();
 		GeogenesisBlocks.addClientLangEntries(clientLangEntries);
+
 		MaterialAllocator.reset();
 
-		List<CivilizationSystem.DimensionPlan> dimensionPlans = new java.util.ArrayList<>();
-		for (int i = 0; i < config.dimensionsPerWorld(); i++) {
-			TerrainProfile profile = pickWeightedTerrainProfile(masterRandom, config.terrainProfileWeights());
-			long dimensionSeed = masterRandom.nextLong();
-			dimensionPlans.add(new CivilizationSystem.DimensionPlan(dimensionSeed, profile));
-		}
+		List<CivilizationSystem.DimensionPlan> dimensionPlans = new ArrayList<>();
 
-		Map<Long, CivilizationSystem.History> histories = CivilizationSystem.generate(seed, dimensionPlans);
-		List<ResourceKey<Level>> generatedDimensions = new java.util.ArrayList<>();
-		Map<Identifier, com.google.gson.JsonElement> pendingDimensions = new java.util.LinkedHashMap<>();
-		for (CivilizationSystem.DimensionPlan plan : dimensionPlans) {
-			generatedDimensions.add(SeededWorldgenBuilder.buildForSeed(
-					dataPack,
-					assetPack,
-					plan.seed(),
-					plan.profile(),
-					histories.get(plan.seed()),
-					pendingDimensions,
-					clientLangEntries
+		for (int index = 0; index < config.dimensionsPerWorld(); index++) {
+			long dimensionSeed = dimensionSeed(seed, index);
+
+			TerrainSelection terrain = TerrainSelector.select(
+					randomFor(dimensionSeed, "terrain_selection")
+			);
+
+			dimensionPlans.add(new CivilizationSystem.DimensionPlan(
+					dimensionSeed,
+					terrain
 			));
 		}
-		MaterialAllocator.flushBlockStates(assetPack);
+
+		Map<Long, CivilizationSystem.History> histories =
+				CivilizationSystem.generate(seed, dimensionPlans);
+
+		List<ResourceKey<Level>> generatedDimensions = new ArrayList<>();
+		Map<Identifier, JsonElement> pendingDimensions = new LinkedHashMap<>();
+
+		for (CivilizationSystem.DimensionPlan plan : dimensionPlans) {
+			generatedDimensions.add(
+					SeededWorldgenBuilder.buildForSeed(
+							dataPack,
+							assetPack,
+							plan.seed(),
+							plan.terrain(),
+							histories.get(plan.seed()),
+							pendingDimensions,
+							clientLangEntries
+					)
+			);
+		}
+
+		MaterialAllocator.flushWorldResources(dataPack);
 		GeogenesisBlocks.writeClientLang(assetPack, clientLangEntries);
 
-		// One portal_index per generated dimension, in generation order - any of the 3
-		// PortalMechanisms (frame/ring/shrine) reads this same list via a key item's
-		// portal_index component, so no per-mechanism routing table is needed.
+		/*
+		 * One portal index per generated dimension, in generation order. All portal
+		 * mechanisms use the same list through the key item's portal_index component.
+		 */
 		pendingPortalTargets = List.copyOf(generatedDimensions);
 
-		// Only mark this seed as "done" once generation has actually reached the end -
-		// an exception anywhere above must leave this unset so the next attempt (e.g. on
-		// world reload) retries instead of silently no-op'ing forever.
+		/*
+		 * Only mark the seed as complete after every generation step succeeds. If an
+		 * exception occurs earlier, a later world load can retry generation.
+		 */
 		lastGeneratedSeed = seed;
 
 		dataPack.dump();
 		assetPack.dump();
+
 		PENDING_DIMENSIONS.set(pendingDimensions);
-		CURRENT_DATA_PACK.set(dataPack);
 		PENDING_ASSET_PACK.set(assetPack);
 		CURRENT_ASSET_PACK.set(assetPack);
-		if (serverStarted && SERVER != null) {
-			ServerLevel overworld = SERVER.overworld();
-			if (overworld != null) {
-				PortalAttachments.setPortalTargets(overworld, pendingPortalTargets);
-			}
-			activateAssetPack(assetPack, SERVER);
-		}
 	}
 
-	private static TerrainProfile pickWeightedTerrainProfile(Random random, Map<TerrainProfile, Integer> weights) {
-		List<Map.Entry<TerrainProfile, Integer>> entries = weights.entrySet().stream()
-				.filter(e -> e.getValue() != null && e.getValue() > 0)
-				.toList();
-		if (entries.isEmpty()) {
-			return TerrainProfile.values()[random.nextInt(TerrainProfile.values().length)];
-		}
+	private static long dimensionSeed(long worldSeed, int dimensionIndex) {
+		long value = worldSeed
+				+ 0x9E3779B97F4A7C15L * (dimensionIndex + 1L);
 
-		int totalWeight = entries.stream().mapToInt(Map.Entry::getValue).sum();
-		int roll = random.nextInt(totalWeight);
-		int cumulative = 0;
-		for (Map.Entry<TerrainProfile, Integer> entry : entries) {
-			cumulative += entry.getValue();
-			if (roll < cumulative) return entry.getKey();
-		}
-		return entries.getLast().getKey();
+		value ^= value >>> 30;
+		value *= 0xBF58476D1CE4E5B9L;
+		value ^= value >>> 27;
+		value *= 0x94D049BB133111EBL;
+		value ^= value >>> 31;
+
+		return value;
+	}
+
+	private static Random randomFor(long seed, String channel) {
+		long value = seed
+				^ Integer.toUnsignedLong(channel.hashCode())
+				* 0x9E3779B97F4A7C15L;
+
+		value ^= value >>> 30;
+		value *= 0xBF58476D1CE4E5B9L;
+		value ^= value >>> 27;
+		value *= 0x94D049BB133111EBL;
+		value ^= value >>> 31;
+
+		return new Random(value);
 	}
 }

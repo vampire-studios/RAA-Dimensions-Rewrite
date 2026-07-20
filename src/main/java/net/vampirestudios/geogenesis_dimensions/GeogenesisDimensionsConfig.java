@@ -15,9 +15,11 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.MOD_ID;
+
 /**
  * Mod config: how many dimensions to generate per world, how big each one is, and
- * which {@link TerrainProfile} terrain shapes are eligible and how heavily weighted.
+ * which {@link TerrainShape} terrain shapes are eligible and how heavily weighted.
  * Pattern mirrors GeogenesisConfig from RAA-Materials: a Codec-backed record, an
  * AtomicReference for live access, defaults written on first run.
  */
@@ -29,17 +31,16 @@ public record GeogenesisDimensionsConfig(
 		TreeSettings treeSettings,
 		StructureSettings structureSettings,
 		VisualSettings visualSettings,
-		Map<TerrainProfile, Integer> terrainProfileWeights
+		Map<TerrainShape, Integer> terrainShapeWeights
 ) {
-	private static final String MOD_ID = "geogenesis_dimensions";
 	public static final int MAX_STONE_TYPES_PER_DIMENSION = 32;
 	public static final int MAX_WOOD_TYPES_PER_DIMENSION = 32;
 	public static final int MAX_LEAF_VARIANTS_PER_WOOD = 5;
 
-	private static final Codec<Map<TerrainProfile, Integer>> TERRAIN_PROFILE_WEIGHTS_CODEC =
+	private static final Codec<Map<TerrainShape, Integer>> TERRAIN_SHAPE_WEIGHTS_CODEC =
 			Codec.unboundedMap(Codec.STRING, Codec.INT).xmap(
-					GeogenesisDimensionsConfig::decodeTerrainProfileWeights,
-					GeogenesisDimensionsConfig::encodeTerrainProfileWeights
+					GeogenesisDimensionsConfig::decodeTerrainShapeWeights,
+					GeogenesisDimensionsConfig::encodeTerrainShapeWeights
 			);
 
 	public static final Codec<GeogenesisDimensionsConfig> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -54,8 +55,8 @@ public record GeogenesisDimensionsConfig(
 					.forGetter(GeogenesisDimensionsConfig::structureSettings),
 			VisualSettings.CODEC.optionalFieldOf("visual_settings", VisualSettings.defaults())
 					.forGetter(GeogenesisDimensionsConfig::visualSettings),
-			TERRAIN_PROFILE_WEIGHTS_CODEC.optionalFieldOf("terrain_profile_weights", defaultWeights())
-					.forGetter(GeogenesisDimensionsConfig::terrainProfileWeights)
+			TERRAIN_SHAPE_WEIGHTS_CODEC.optionalFieldOf("terrain_shape_weights", defaultWeights())
+					.forGetter(GeogenesisDimensionsConfig::terrainShapeWeights)
 	).apply(i, GeogenesisDimensionsConfig::new));
 
 	public GeogenesisDimensionsConfig {
@@ -63,9 +64,9 @@ public record GeogenesisDimensionsConfig(
 		treeSettings = treeSettings == null ? TreeSettings.defaults() : treeSettings;
 		structureSettings = structureSettings == null ? StructureSettings.defaults() : structureSettings;
 		visualSettings = visualSettings == null ? VisualSettings.defaults() : visualSettings;
-		terrainProfileWeights = terrainProfileWeights == null || terrainProfileWeights.isEmpty()
+		terrainShapeWeights = terrainShapeWeights == null || terrainShapeWeights.isEmpty()
 				? defaultWeights()
-				: new EnumMap<>(terrainProfileWeights);
+				: new EnumMap<>(terrainShapeWeights);
 	}
 
 	public static GeogenesisDimensionsConfig defaults() {
@@ -99,7 +100,19 @@ public record GeogenesisDimensionsConfig(
 					cfg.treeSettings,
 					cfg.structureSettings,
 					cfg.visualSettings,
-					cfg.terrainProfileWeights
+					cfg.terrainShapeWeights
+			);
+		}
+		if (cfg.terrainShapeWeights.equals(legacyDefaultWeights())) {
+			return new GeogenesisDimensionsConfig(
+					cfg.dimensionsPerWorld,
+					cfg.biomeCountMin,
+					cfg.biomeCountMax,
+					cfg.materialSettings,
+					cfg.treeSettings,
+					cfg.structureSettings,
+					cfg.visualSettings,
+					defaultWeights()
 			);
 		}
 		return cfg;
@@ -205,52 +218,65 @@ public record GeogenesisDimensionsConfig(
 		}
 	}
 
-	/** Every terrain profile enabled with equal weight by default. */
-	public static Map<TerrainProfile, Integer> defaultWeights() {
-		Map<TerrainProfile, Integer> weights = new EnumMap<>(TerrainProfile.class);
-		for (TerrainProfile profile : TerrainProfile.values()) {
-			weights.put(profile, 10);
-		}
+	/**
+	 * Default shape weights: most generated dimensions should feel broadly
+	 * explorable and surface-like, with stranger topologies as occasional finds.
+	 */
+	public static Map<TerrainShape, Integer> defaultWeights() {
+		Map<TerrainShape, Integer> weights = new EnumMap<>(TerrainShape.class);
+		weights.put(TerrainShape.SURFACE, 60);
+		weights.put(TerrainShape.DUAL_SURFACE, 10);
+		weights.put(TerrainShape.LAYERED, 8);
+		weights.put(TerrainShape.CAVERNOUS, 6);
+		weights.put(TerrainShape.FLOATING_ISLANDS, 5);
+		weights.put(TerrainShape.CEILING, 3);
+		weights.put(TerrainShape.INTERIOR, 3);
+		weights.put(TerrainShape.POCKETED, 3);
+		weights.put(TerrainShape.FRAGMENTED, 2);
+		weights.put(TerrainShape.TUBULAR, 2);
+		weights.put(TerrainShape.COLUMNAR, 2);
+		weights.put(TerrainShape.CELLULAR, 2);
+		weights.put(TerrainShape.ISOLATED_LAYERS, 2);
+		weights.put(TerrainShape.VOID, 1);
 		return weights;
 	}
 
-	private static TerrainProfile terrainProfileByName(String name) {
-		try {
-			return TerrainProfile.valueOf(name);
-		} catch (IllegalArgumentException ignored) {
-			return switch (name) {
-				case "ROLLING_PLAINS" -> TerrainProfile.PLAINS;
-				case "FRACTURED_SKYLANDS", "SKY_OCEAN", "FLOATING_ARCHIPELAGO" -> TerrainProfile.SKYLANDS;
-				case "LUSH_CAVERNS", "GEOTHERMAL_CAVERNS", "FLOODED_CAVERNS", "HOLLOW_EARTH",
-						"FUNGAL_UNDERGROWTH" -> TerrainProfile.CAVERNS;
-				case "ABYSSAL_TRENCHES" -> TerrainProfile.ABYSSAL;
-				case "VOLCANIC_HIGHLANDS" -> TerrainProfile.INFERNAL;
-				case "VOID_ARCHIPELAGO" -> TerrainProfile.VOID;
-				case "ATOLL_SEA" -> TerrainProfile.OCEANIC;
-				case "MOUNTAINOUS", "GLACIAL" -> TerrainProfile.MOUNTAINS;
-				case "BADLAND_SPIRES" -> TerrainProfile.SPIRES;
-				case "CRYSTALLINE" -> TerrainProfile.STRATA;
-				case "TECTONIC_RIFTS" -> TerrainProfile.RIFTS;
-				default -> null;
-			};
-		}
+	private static Map<TerrainShape, Integer> legacyDefaultWeights() {
+		Map<TerrainShape, Integer> weights = new EnumMap<>(TerrainShape.class);
+		weights.put(TerrainShape.SURFACE, 28);
+		weights.put(TerrainShape.FLOATING_ISLANDS, 10);
+		weights.put(TerrainShape.CAVERNOUS, 9);
+		weights.put(TerrainShape.LAYERED, 7);
+		weights.put(TerrainShape.FRAGMENTED, 6);
+		weights.put(TerrainShape.DUAL_SURFACE, 6);
+		weights.put(TerrainShape.CEILING, 5);
+		weights.put(TerrainShape.INTERIOR, 5);
+		weights.put(TerrainShape.POCKETED, 5);
+		weights.put(TerrainShape.TUBULAR, 4);
+		weights.put(TerrainShape.COLUMNAR, 4);
+		weights.put(TerrainShape.CELLULAR, 4);
+		weights.put(TerrainShape.ISOLATED_LAYERS, 4);
+		weights.put(TerrainShape.VOID, 3);
+		return weights;
 	}
 
-	private static Map<TerrainProfile, Integer> decodeTerrainProfileWeights(Map<String, Integer> rawWeights) {
-		Map<TerrainProfile, Integer> weights = new EnumMap<>(TerrainProfile.class);
+	private static Map<TerrainShape, Integer> decodeTerrainShapeWeights(Map<String, Integer> rawWeights) {
+		Map<TerrainShape, Integer> weights = new EnumMap<>(TerrainShape.class);
 		for (Map.Entry<String, Integer> entry : rawWeights.entrySet()) {
-			TerrainProfile profile = terrainProfileByName(entry.getKey());
-			if (profile == null) continue;
-
-			int weight = entry.getValue() == null ? 0 : entry.getValue();
-			weights.merge(profile, weight, Integer::sum);
+			TerrainShape shape;
+			try {
+				shape = TerrainShape.valueOf(entry.getKey());
+			} catch (IllegalArgumentException ignored) {
+				continue;
+			}
+			weights.put(shape, entry.getValue() == null ? 0 : entry.getValue());
 		}
 		return weights.isEmpty() ? defaultWeights() : weights;
 	}
 
-	private static Map<String, Integer> encodeTerrainProfileWeights(Map<TerrainProfile, Integer> weights) {
+	private static Map<String, Integer> encodeTerrainShapeWeights(Map<TerrainShape, Integer> weights) {
 		Map<String, Integer> encoded = new LinkedHashMap<>();
-		for (Map.Entry<TerrainProfile, Integer> entry : weights.entrySet()) {
+		for (Map.Entry<TerrainShape, Integer> entry : weights.entrySet()) {
 			encoded.put(entry.getKey().name(), entry.getValue());
 		}
 		return encoded;
@@ -285,6 +311,10 @@ public record GeogenesisDimensionsConfig(
 	public static void load() {
 		try {
 			var json = GsonHelper.parse(Files.newBufferedReader(CONFIG_PATH));
+			// The pre-split terrain_profile_weights option was never applied to
+			// generation, so there is no user intent to carry over; drop the stale
+			// key and let the save below rewrite the file with shape weights.
+			json.remove("terrain_profile_weights");
 			var result = CODEC.parse(JsonOps.INSTANCE, json);
 			result.resultOrPartial(err -> log("[Config] " + err))
 					.ifPresentOrElse(cfg -> {
@@ -316,7 +346,7 @@ public record GeogenesisDimensionsConfig(
 		root.add("tree_settings", treeSettingsJson(cfg.treeSettings()));
 		root.add("structure_settings", structureSettingsJson(cfg.structureSettings()));
 		root.add("visual_settings", visualSettingsJson(cfg.visualSettings()));
-		root.add("terrain_profile_weights", terrainProfileWeightsJson(cfg.terrainProfileWeights()));
+		root.add("terrain_shape_weights", terrainShapeWeightsJson(cfg.terrainShapeWeights()));
 		return root;
 	}
 
@@ -355,10 +385,10 @@ public record GeogenesisDimensionsConfig(
 		return json;
 	}
 
-	private static JsonObject terrainProfileWeightsJson(Map<TerrainProfile, Integer> weights) {
+	private static JsonObject terrainShapeWeightsJson(Map<TerrainShape, Integer> weights) {
 		JsonObject json = new JsonObject();
-		for (TerrainProfile profile : TerrainProfile.values()) {
-			json.addProperty(profile.name(), weights.getOrDefault(profile, 0));
+		for (TerrainShape shape : TerrainShape.values()) {
+			json.addProperty(shape.name(), weights.getOrDefault(shape, 0));
 		}
 		return json;
 	}

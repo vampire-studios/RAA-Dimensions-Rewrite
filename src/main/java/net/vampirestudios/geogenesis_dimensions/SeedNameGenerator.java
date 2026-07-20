@@ -1,15 +1,17 @@
 package net.vampirestudios.geogenesis_dimensions;
 
+import java.util.Locale;
 import java.util.Random;
+import java.util.Set;
 
 /**
  * Seed-based naming helper for biomes and dimensions.
  *
  * - Biome names depend on BiomeKind + temperature/humidity.
- * - Dimension names depend on TerrainProfile + BiomeTheme + avg temperature.
+ * - Dimension names depend on TerrainShape + TerrainTraits + BiomeTheme.
  *
- * Names prefer the selected biome theme first, then use terrain profile as a
- * fallback so physical shape and biome identity can be combined freely.
+ * Theme semantics are inferred from the theme's biome kinds rather than from
+ * theme id substrings, so renaming a theme does not change naming behavior.
  */
 public final class SeedNameGenerator {
 
@@ -288,115 +290,123 @@ public final class SeedNameGenerator {
             "Caustic Wastes", "Yellow Barrens", "Smoke Flats", "Bitter Flats"
     };
 
-    private static final String[] VARIANT_SUFFIXES = {
-            "Hills", "Plateau", "Slopes", "Lowlands", "Highlands", "Bluffs", "Basin",
-            "Reach", "Ridge", "Valley", "Uplands", "Hollows", "Flats", "Terraces",
-            "Fold", "Marches", "Wilds", "Edge", "Rise", "Shelf", "Crown", "Fields"
+    private static final String[] LAND_VARIANTS = {
+            "Hills", "Plateau", "Slopes", "Lowlands", "Highlands", "Bluffs",
+            "Basin", "Ridge", "Valley", "Uplands", "Terraces", "Fields"
+    };
+
+    private static final String[] WATER_VARIANTS = {
+            "Reach", "Shelf", "Basin", "Trench", "Shoals", "Banks", "Delta", "Deeps"
+    };
+
+    private static final String[] CAVE_VARIANTS = {
+            "Depths", "Hollows", "Vaults", "Grottoes", "Chambers", "Underways"
+    };
+
+    private static final String[] EXOTIC_VARIANTS = {
+            "Reach", "Drift", "Crown", "Edge", "Expanse", "Fold", "Wilds"
     };
 
     /**
      * Main biome name API.
-     *
-     * @param r          random instance (seeded from world seed)
-     * @param kind       biome type
-     * @param temperature vanilla-like temp [0..2]
-     * @param humidity   approximate moisture [0..1]
-     * @param variant    whether to occasionally use "X Hills / X Plateau" style variants
      */
-    public static String biomeName(Random r,
-                                   BiomeKind kind,
-                                   float temperature,
-                                   float humidity,
-                                   boolean variant) {
-
-        String climatePrefix = climatePrefix(kind, temperature, humidity, r);
-        String base = biomeBase(kind, r);
-
-        // Allow "Forest Hills", "Plains Plateau", etc.
-        if (variant && r.nextFloat() < 0.35f) {
-            String suffix = pick(r, VARIANT_SUFFIXES);
-            return base + " " + suffix;
+    public static String biomeName(
+            Random random,
+            BiomeKind kind,
+            float temperature,
+            float humidity,
+            boolean variant
+    ) {
+        String base = biomeBase(kind, random);
+        if (variant && random.nextFloat() < 0.35f) {
+            base += " " + variantSuffix(random, kind);
         }
+        return dedupeAdjacentWords(combinePrefix(climatePrefix(kind, temperature, humidity, random), base));
+    }
 
-        if (!climatePrefix.isEmpty()) {
-            return climatePrefix + " " + base;
+    private static String variantSuffix(Random random, BiomeKind kind) {
+        String[] suffixes = switch (kind.category()) {
+            case OCEAN, FRESHWATER, COAST -> WATER_VARIANTS;
+            case CAVE -> CAVE_VARIANTS;
+            case EXOTIC, VOLCANIC -> EXOTIC_VARIANTS;
+            default -> LAND_VARIANTS;
+        };
+        return pick(random, suffixes);
+    }
+
+    private static String combinePrefix(String prefix, String base) {
+        if (prefix == null || prefix.isBlank()) return base;
+
+        String normalizedPrefix = prefix.toLowerCase(Locale.ROOT);
+        String normalizedBase = base.toLowerCase(Locale.ROOT);
+        if (normalizedBase.startsWith(normalizedPrefix + " ")
+                || normalizedBase.contains(" " + normalizedPrefix + " ")) {
+            return base;
         }
-        return base;
+        return prefix + " " + base;
     }
 
     private static String biomeBase(BiomeKind kind, Random r) {
         return switch (kind) {
-            // Forests
-            case TEMPERATE_FOREST       -> pick(r, TEMPERATE_FOREST_BASES);
-            case BOREAL_FOREST          -> pick(r, BOREAL_FOREST_BASES);
-            case TROPICAL_RAIN_FOREST   -> pick(r, TROPICAL_FOREST_BASES);
-            case MEDITERRANEAN_FOREST   -> pick(r, MEDITERRANEAN_FOREST_BASES);
-            case AUTUMN_FOREST          -> pick(r, AUTUMN_FOREST_BASES);
-            case BLOSSOM_FOREST         -> pick(r, BLOSSOM_FOREST_BASES);
+            case TEMPERATE_FOREST -> pick(r, TEMPERATE_FOREST_BASES);
+            case BOREAL_FOREST -> pick(r, BOREAL_FOREST_BASES);
+            case RAINFOREST -> pick(r, TROPICAL_FOREST_BASES);
+            case DRY_FOREST -> pick(r, MEDITERRANEAN_FOREST_BASES);
+            case AUTUMN_FOREST -> pick(r, AUTUMN_FOREST_BASES);
+            case BLOSSOM_FOREST -> pick(r, BLOSSOM_FOREST_BASES);
+            case MANGROVE_FOREST, FLOODED_FOREST -> pick(r, MANGROVE_BASES);
+            case SHADOW_FOREST -> pick(r, SHADOW_FEN_BASES);
+            case LUMINOUS_FOREST -> pick(r, GLOWING_FOREST_BASES);
+            case FUNGAL_FOREST -> pick(r, FUNGAL_FOREST_BASES);
 
-            // Plains / grass
-            case PLAINS                 -> pick(r, PLAINS_BASES);
-            case MEADOW                 -> pick(r, MEADOW_BASES);
-            case PRAIRIE                -> pick(r, PRAIRIE_BASES);
-            case SAVANNA                -> pick(r, SAVANNA_BASES);
-            case STEPPE                 -> pick(r, STEPPE_BASES);
+            case PLAINS -> pick(r, PLAINS_BASES);
+            case MEADOW, ALPINE_MEADOW, HEATH -> pick(r, MEADOW_BASES);
+            case PRAIRIE -> pick(r, PRAIRIE_BASES);
+            case SAVANNA -> pick(r, SAVANNA_BASES);
+            case STEPPE -> pick(r, STEPPE_BASES);
+            case TUNDRA -> pick(r, TUNDRA_BASES);
 
-            // Wetlands
-            case SWAMP                  -> pick(r, SWAMP_BASES);
-            case MANGROVE_SWAMP         -> pick(r, MANGROVE_BASES);
-            case MARSH                  -> pick(r, MARSH_BASES);
-            case BOG                    -> pick(r, BOG_BASES);
-            case FEN                    -> pick(r, FEN_BASES);
+            case SWAMP -> pick(r, SWAMP_BASES);
+            case MARSH -> pick(r, MARSH_BASES);
+            case BOG -> pick(r, BOG_BASES);
+            case FEN -> pick(r, FEN_BASES);
 
-            // Deserts
-            case DESERT_SANDY           -> pick(r, DESERT_SANDY_BASES);
-            case DESERT_ROCKY           -> pick(r, DESERT_ROCKY_BASES);
-            case SEMI_ARID_GRASSLAND    -> pick(r, SEMI_ARID_GRASSLAND_BASES);
-            case SALT_FLATS             -> pick(r, SALT_FLATS_BASES);
+            case SAND_DESERT, DUNE_COAST -> pick(r, DESERT_SANDY_BASES);
+            case ROCK_DESERT, BADLANDS -> pick(r, DESERT_ROCKY_BASES);
+            case SALT_FLATS -> pick(r, SALT_FLATS_BASES);
+            case ASH_BARRENS -> pick(r, INFERNAL_WASTES_BASES);
+            case GLASS_FIELDS -> pick(r, GEODE_GARDEN_BASES);
 
-            // Mountains / tundra
-            case ALPINE_MOUNTAIN        -> pick(r, MOUNTAIN_BASES);
-            case HIGHLANDS              -> pick(r, HIGHLANDS_BASES);
-            case STONY_PEAKS            -> pick(r, STONY_PEAKS_BASES);
-            case TUNDRA                 -> pick(r, TUNDRA_BASES);
-            case VOLCANIC_MOUNTAIN      -> pick(r, VOLCANIC_MOUNTAIN_BASES);
+            case STONY_BARRENS -> pick(r, STONY_PEAKS_BASES);
+            case ALPINE -> pick(r, MOUNTAIN_BASES);
+            case VOLCANIC_HIGHLANDS -> pick(r, VOLCANIC_MOUNTAIN_BASES);
 
-            // Coasts / oceans / rivers
-            case COAST_BEACH            -> pick(r, COAST_BEACH_BASES);
-            case COAST_CLIFF            -> pick(r, COAST_CLIFF_BASES);
-            case COAST_DUNES            -> pick(r, COAST_DUNES_BASES);
-            case OCEAN_TEMPERATE        -> pick(r, OCEAN_TEMPERATE_BASES);
-            case OCEAN_TROPICAL         -> pick(r, OCEAN_TROPICAL_BASES);
-            case OCEAN_FROZEN           -> pick(r, OCEAN_FROZEN_BASES);
-            case RIVER                  -> pick(r, RIVER_BASES);
-            case LAKE                   -> pick(r, LAKE_BASES);
+            case BEACH -> pick(r, COAST_BEACH_BASES);
+            case ROCKY_COAST -> pick(r, COAST_CLIFF_BASES);
+            case RIVER -> pick(r, RIVER_BASES);
+            case LAKE -> pick(r, LAKE_BASES);
 
-            // Caves
-            case CAVERN_LUSH            -> pick(r, LUSH_CAVES_BASES);
-            case CAVERN_DRIPSTONE       -> pick(r, DRIPSTONE_CAVES_BASES);
-            case CAVERN_CRYSTAL         -> pick(r, CRYSTAL_CAVES_BASES);
-            case DEEP_DARK              -> pick(r, DEEP_DARK_BASES);
+            case TEMPERATE_OCEAN, DEEP_OCEAN, KELP_SEA -> pick(r, OCEAN_TEMPERATE_BASES);
+            case TROPICAL_OCEAN, REEF -> pick(r, OCEAN_TROPICAL_BASES);
+            case FROZEN_OCEAN -> pick(r, OCEAN_FROZEN_BASES);
+            case BRINE_SEA, ABYSSAL_SEA -> pick(r, OCEAN_TEMPERATE_BASES);
 
-            // Specials
-            case MUSHROOM_FIELDS        -> pick(r, MUSHROOM_FIELDS_BASES);
+            case LUSH_CAVES, ROOT_CAVES -> pick(r, LUSH_CAVES_BASES);
+            case DRIPSTONE_CAVES -> pick(r, DRIPSTONE_CAVES_BASES);
+            case CRYSTAL_CAVES -> pick(r, CRYSTAL_CAVES_BASES);
+            case GEODE_GARDEN -> pick(r, GEODE_GARDEN_BASES);
+            case FUNGAL_CAVES -> pick(r, FUNGAL_FOREST_BASES);
+            case SHADOW_CAVES -> pick(r, DEEP_DARK_BASES);
 
-            // Fantasy-ish
-            case GLOWING_FOREST         -> pick(r, GLOWING_FOREST_BASES);
-            case SHADOW_FEN             -> pick(r, SHADOW_FEN_BASES);
-            case FUNGAL_FOREST          -> pick(r, FUNGAL_FOREST_BASES);
-            case GEODE_GARDEN           -> pick(r, GEODE_GARDEN_BASES);
+            case BASALT_FIELDS, LAVA_DELTAS -> pick(r, INFERNAL_BASALT_BASES);
+            case BRIMSTONE_BARRENS -> pick(r, INFERNAL_BRIMSTONE_BASES);
+            case EMBER_WASTES -> pick(r, INFERNAL_WASTES_BASES);
 
-            // Sky / void / end-ish
-            case SKY_ISLANDS_LUSH       -> pick(r, SKY_LUSH_BASES);
-            case SKY_ISLANDS_BARREN     -> pick(r, SKY_BARREN_BASES);
-            case SKY_ISLANDS_STONY      -> pick(r, SKY_STONY_BASES);
-            case VOID_MEADOW            -> pick(r, VOID_MEADOW_BASES);
-            case END_ISLANDS            -> pick(r, END_ISLANDS_BASES);
-
-            // Infernal
-            case INFERNAL_WASTES        -> pick(r, INFERNAL_WASTES_BASES);
-            case INFERNAL_BASALT        -> pick(r, INFERNAL_BASALT_BASES);
-            case INFERNAL_BRIMSTONE     -> pick(r, INFERNAL_BRIMSTONE_BASES);
+            case ASTRAL_MEADOW -> pick(r, VOID_MEADOW_BASES);
+            case CHORUS_WASTES -> pick(r, END_ISLANDS_BASES);
+            case VOID_WASTES -> pick(r, VOID_MEADOW_BASES);
+            case OBSIDIAN_FIELDS -> pick(r, END_ISLANDS_BASES);
+            case CRYSTAL_GARDEN -> pick(r, GEODE_GARDEN_BASES);
         };
     }
 
@@ -405,70 +415,44 @@ public final class SeedNameGenerator {
                                         float humidity,
                                         Random r) {
 
-        // Special-cases first
-
-        // Sky / end-ish → windswept / high / shattered
-        if (kind == BiomeKind.SKY_ISLANDS_LUSH ||
-            kind == BiomeKind.SKY_ISLANDS_BARREN ||
-            kind == BiomeKind.SKY_ISLANDS_STONY ||
-            kind == BiomeKind.END_ISLANDS) {
-
-            String[] sky = {"Windswept", "High", "Shattered", "Floating", "Cloudborne", "Drifting",
-                    "Sunlit", "Open", "Aerial", "Stormhung", "Windcut", "Starward"};
-            return r.nextFloat() < 0.75f ? pick(r, sky) : "";
+        if (kind.category() == BiomeKind.Category.EXOTIC) {
+            String[] exotic = {"Starward", "Hollow", "Prismatic", "Silent", "Far", "Outer", "Drifting", "Lucent"};
+            return r.nextFloat() < 0.75f ? pick(r, exotic) : "";
         }
 
-        // Infernal → scorched / ashen / basalt
-        if (kind == BiomeKind.INFERNAL_WASTES ||
-            kind == BiomeKind.INFERNAL_BASALT ||
-            kind == BiomeKind.INFERNAL_BRIMSTONE) {
-
-            String[] infernal = {"Scorched", "Ashen", "Basalt", "Cindered", "Blazing", "Charred",
-                    "Sulfurous", "Smoky", "Emberlit", "Furnace"};
-            return pick(r, infernal);
+        if (kind.category() == BiomeKind.Category.VOLCANIC) {
+            String[] volcanic = {"Scorched", "Ashen", "Basalt", "Cindered", "Blazing", "Charred", "Sulfurous", "Emberlit"};
+            return pick(r, volcanic);
         }
 
-        // Deep cave → deep / dark / dripstone
-        if (kind == BiomeKind.CAVERN_LUSH ||
-            kind == BiomeKind.CAVERN_DRIPSTONE ||
-            kind == BiomeKind.CAVERN_CRYSTAL ||
-            kind == BiomeKind.DEEP_DARK) {
-
-            String[] cave = {"Deep", "Dark", "Buried", "Hollow", "Echoing", "Subterranean",
-                    "Rooted", "Gloomy", "Stonebound", "Under"};
-            return r.nextFloat() < 0.7f ? pick(r, cave) : "";
+        if (kind.category() == BiomeKind.Category.CAVE) {
+            String[] cave = {"Deep", "Hollow", "Echoing", "Buried", "Rooted", "Subterranean", "Shadowed", "Glittering"};
+            return r.nextFloat() < 0.65f ? pick(r, cave) : "";
         }
 
-        // Fungal / glowing / shadow
-        if (kind == BiomeKind.GLOWING_FOREST ||
-            kind == BiomeKind.SHADOW_FEN ||
-            kind == BiomeKind.FUNGAL_FOREST ||
-            kind == BiomeKind.GEODE_GARDEN) {
-
-            String[] magic = {"Misty", "Twilit", "Shaded", "Glowing", "Dreaming", "Luminous",
-                    "Moonlit", "Whispering", "Strange", "Glimmering"};
-            return r.nextFloat() < 0.6f ? pick(r, magic) : "";
+        if (kind.category() == BiomeKind.Category.OCEAN || kind.category() == BiomeKind.Category.FRESHWATER || kind.category() == BiomeKind.Category.COAST) {
+            String[] water = {"Tidal", "Mist", "Salt", "Windwashed", "Blue", "Reed", "Foam", "Storm"};
+            return r.nextFloat() < 0.45f ? pick(r, water) : "";
         }
 
-        // Generic climate bands (vanilla-ish)
-
-        if (temp <= 0.15f) {
-            String[] cold = {"Snowy", "Frozen", "Rimebound", "Icy", "Frosted", "Wintry",
-                    "Snowbound", "Glacial"};
-            return pick(r, cold);
-        } else if (temp <= 0.3f) {
-            String[] cool = {"Cold", "Cool", "Misty", "Northern", "Pale", "Chill", "Brisk", "Grey"};
-            return r.nextFloat() < 0.8f ? pick(r, cool) : "";
-        } else if (temp >= 1.0f) {
-            String[] hot = {"Hot", "Arid", "Sunbaked", "Parched", "Dry", "Burning", "Hazy", "Searing"};
-            return r.nextFloat() < 0.9f ? pick(r, hot) : "";
-        } else if (humidity >= 0.8f) {
-            String[] wet = {"Lush", "Humid", "Rainy", "Sodden", "Misty", "Damp", "Verdant", "Mossy"};
-            return r.nextFloat() < 0.7f ? pick(r, wet) : "";
+        if (kind.visualResponse() == BiomeKind.VisualResponse.EXOTIC || kind.visualResponse() == BiomeKind.VisualResponse.DARK) {
+            String[] magic = {"Luminous", "Moonlit", "Dusk", "Strange", "Pale", "Whispering", "Glimmering", "Veiled"};
+            return r.nextFloat() < 0.55f ? pick(r, magic) : "";
         }
 
-        String[] mild = {"Mild", "Temperate", "Gentle", "Soft", "Green", "Calm", "Fair", "Quiet"};
-        return r.nextFloat() < 0.3f ? pick(r, mild) : "";
+        if (temp <= 0.15f || kind.temperature() == BiomeKind.Temperature.FROZEN) {
+            String[] cold = {"Frozen", "Snowy", "Cold", "Rime", "Frosted", "Glacial", "Pale", "Winter"};
+            return r.nextFloat() < 0.55f ? pick(r, cold) : "";
+        }
+        if (temp >= 1.25f || kind.moisture() == BiomeKind.Moisture.PARCHED) {
+            String[] hot = {"Sun-Burned", "Dry", "Parched", "Scorched", "Golden", "Dusty", "Bleached", "Red"};
+            return r.nextFloat() < 0.55f ? pick(r, hot) : "";
+        }
+        if (humidity >= 0.85f) {
+            String[] wet = {"Rainy", "Misty", "Wet", "Verdant", "Lush", "Mossy", "Damp", "Green"};
+            return r.nextFloat() < 0.45f ? pick(r, wet) : "";
+        }
+        return "";
     }
 
     // ============================================================
@@ -689,7 +673,8 @@ public final class SeedNameGenerator {
     private static final DimensionLexicon VOID_LEXICON = new DimensionLexicon(
             new String[] {"Null", "Hush", "Echo", "Black", "Last", "Hollow", "Absent", "Still"},
             new String[] {"Endless", "Silent", "Empty", "Unmoored", "Starless", "Hollow", "Falling", "Unlit"},
-            new String[] {"Void", "Horizon", "Nowhere", "Between", "Silence", "Drift", "Nothing", "Edge"},
+            // place nouns only - words like "Between"/"Nothing" break "<place> of the ..." patterns
+            new String[] {"Void", "Horizon", "Verge", "Expanse", "Silence", "Drift", "Hush", "Edge"},
             new String[] {"Eye", "Door", "Crown", "Bell", "Mirror", "Key", "Mouth", "Throne"},
             new String[] {"Void", "Empty Horizon", "Nowhere", "Silent Drift", "Between", "Hollow Sky"}
     );
@@ -697,75 +682,235 @@ public final class SeedNameGenerator {
     /**
      * Main dimension name API.
      */
-    public static String dimensionName(Random r,
-                                       TerrainProfile profile,
-                                       BiomeTheme theme,
-                                       float avgTemp) {
-        DimensionLexicon lexicon = lexiconFor(profile, theme);
-        String name = buildDimensionName(r, lexicon, avgTemp);
+    public static String dimensionName(
+            Random random,
+            TerrainShape shape,
+            Set<TerrainTrait> traits,
+            BiomeTheme theme,
+            float averageTemperature
+    ) {
+        DimensionLexicon lexicon = lexiconFor(shape, traits, theme);
+        String name = buildDimensionName(random, lexicon, averageTemperature);
+        ThemeSignals signals = ThemeSignals.from(theme);
 
-        if (r.nextFloat() < 0.18f) {
-            name = climateDimensionName(r, profile, avgTemp, name);
+        if (random.nextFloat() < 0.18f && !signals.infernal() && !signals.voidLike() && !signals.abyssal()) {
+            name = climateDimensionName(random, averageTemperature, name);
         }
-
-        return name;
+        return dedupeAdjacentWords(name);
     }
 
-    private static DimensionLexicon lexiconFor(TerrainProfile profile, BiomeTheme theme) {
-        String id = theme.id();
-        if (id.contains("coral") || id.contains("windworn") || id.contains("reef") || id.contains("shore")) return OCEAN_LEXICON;
-        if (id.contains("sunscorched") || id.contains("saltwind") || id.contains("dustfall")
-                || id.contains("desert") || id.contains("dune") || id.contains("badland")) return ARID_LEXICON;
-        if (id.contains("blueglass") || id.contains("aurora") || id.contains("phantom_tundra")) return FROZEN_LEXICON;
-        if (id.contains("mire") || id.contains("shadow") || id.contains("marsh") || id.contains("fen")) return SWAMP_LEXICON;
-        if (id.contains("crystal") || id.contains("geode") || id.contains("opal") || id.contains("amethyst")) return CRYSTAL_SKY_LEXICON;
-        if (id.contains("sulfur") || id.contains("vent") || id.contains("rift") || id.contains("chasm")) return GEOTHERMAL_LEXICON;
-        if (id.contains("ember") || id.contains("scarlet")) return INFERNAL_LEXICON;
-        if (id.contains("brimstone")) return BRIMSTONE_LEXICON;
-        if (id.contains("cinder")) return BASALT_LEXICON;
-        if (id.contains("chorus") || id.contains("astral")) return END_LEXICON;
-        if (id.contains("starless") || id.contains("obsidian")) return VOID_LEXICON;
-        if (id.contains("aerial") || id.contains("aether") || id.contains("shale") || id.contains("celestial")) return SKY_LEXICON;
-        if (id.contains("rainforest") || id.contains("mangrove")) return TROPICAL_LEXICON;
-        if (id.contains("fungal") || id.contains("spore") || id.contains("mycelium") || id.contains("glowroot")) return CAVERN_LEXICON;
+    /**
+     * Independently rolled parts can collide into "Hollow Hollows" or
+     * "The Hollow Hollow Sky"; keep only the later, usually more specific word.
+     */
+    private static String dedupeAdjacentWords(String name) {
+        String[] words = name.split(" ");
+        StringBuilder out = new StringBuilder();
+        String previous = null;
+        for (String word : words) {
+            if (previous != null) {
+                String a = previous.toLowerCase(Locale.ROOT);
+                String b = word.toLowerCase(Locale.ROOT);
+                if (b.equals(a) || (a.length() >= 4 && b.startsWith(a))) {
+                    // replace the previous word with this one ("Hollow Hollows" -> "Hollows")
+                    out.setLength(out.length() - previous.length());
+                    out.append(word);
+                    previous = word;
+                    continue;
+                }
+            }
+            if (!out.isEmpty()) out.append(' ');
+            out.append(word);
+            previous = word;
+        }
+        return out.toString();
+    }
 
-        return switch (profile) {
-            case SKYLANDS -> SKY_LEXICON;
-            case CAVERNS, STRATA -> CAVERN_LEXICON;
-            case RIFTS -> GEOTHERMAL_LEXICON;
-            case ABYSSAL -> ABYSS_LEXICON;
-            case INFERNAL -> INFERNAL_LEXICON;
-            case VOID, CRATERED -> VOID_LEXICON;
-            case ARCHIPELAGO -> ARCHIPELAGO_LEXICON;
-            case OCEANIC, BASINS -> OCEAN_LEXICON;
-            case MOUNTAINS, HIGHLANDS, SPIRES, PLATEAUS -> MOUNTAIN_LEXICON;
-            case CANYONS, DUNES -> ARID_LEXICON;
-            case MARSHLAND -> SWAMP_LEXICON;
-            case CHAOTIC -> pickLexiconForTheme(id);
+    private static DimensionLexicon lexiconFor(
+            TerrainShape shape,
+            Set<TerrainTrait> traits,
+            BiomeTheme theme
+    ) {
+        ThemeSignals signals = ThemeSignals.from(theme);
+
+        if (signals.infernal()) return INFERNAL_LEXICON;
+        if (signals.brimstone()) return BRIMSTONE_LEXICON;
+        if (signals.basaltic()) return BASALT_LEXICON;
+        if (signals.abyssal()) return ABYSS_LEXICON;
+        if (signals.voidLike()) return VOID_LEXICON;
+        if (signals.endLike()) return END_LEXICON;
+        if (signals.crystalline()) return CRYSTAL_SKY_LEXICON;
+        if (signals.geothermal()) return GEOTHERMAL_LEXICON;
+        if (signals.frozen()) return FROZEN_LEXICON;
+        if (signals.tropical()) return TROPICAL_LEXICON;
+        if (signals.wetland()) return SWAMP_LEXICON;
+        if (signals.aquatic()) return OCEAN_LEXICON;
+        if (signals.arid()) return ARID_LEXICON;
+        if (signals.fungal() || signals.cavernBiased()) return CAVERN_LEXICON;
+
+        if (traits.contains(TerrainTrait.ARCHIPELAGIC)) return ARCHIPELAGO_LEXICON;
+        if (traits.contains(TerrainTrait.OCEANIC)) return OCEAN_LEXICON;
+        if (traits.contains(TerrainTrait.DUNED) || traits.contains(TerrainTrait.CANYONED)) return ARID_LEXICON;
+        if (traits.contains(TerrainTrait.MOUNTAINOUS)
+                || traits.contains(TerrainTrait.HIGHLAND)
+                || traits.contains(TerrainTrait.SPIRED)
+                || traits.contains(TerrainTrait.CLIFFED)) {
+            return MOUNTAIN_LEXICON;
+        }
+
+        return switch (shape) {
+            case FLOATING_ISLANDS, FRAGMENTED, COLUMNAR, CEILING -> SKY_LEXICON;
+            case CAVERNOUS, POCKETED, TUBULAR, CELLULAR, INTERIOR -> CAVERN_LEXICON;
+            case VOID -> VOID_LEXICON;
             default -> OVERWORLD_LEXICON;
         };
     }
 
-    private static DimensionLexicon pickLexiconForTheme(String id) {
-        if (id.contains("aether")) return SKY_LEXICON;
-        if (id.contains("cave") || id.contains("root")) return CAVERN_LEXICON;
-        if (id.contains("rainforest")) return TROPICAL_LEXICON;
-        return OVERWORLD_LEXICON;
+    private record ThemeSignals(
+            boolean infernal,
+            boolean brimstone,
+            boolean basaltic,
+            boolean abyssal,
+            boolean voidLike,
+            boolean endLike,
+            boolean crystalline,
+            boolean geothermal,
+            boolean frozen,
+            boolean tropical,
+            boolean wetland,
+            boolean aquatic,
+            boolean arid,
+            boolean fungal,
+            boolean cavernBiased
+    ) {
+        static ThemeSignals from(BiomeTheme theme) {
+            var biomes = theme.allBiomes();
+            int total = Math.max(1, biomes.size());
+            int volcanic = 0;
+            int cave = 0;
+            int wetland = 0;
+            int aquatic = 0;
+            int arid = 0;
+            int frozen = 0;
+            boolean brimstone = false;
+            boolean basaltic = false;
+            boolean abyssal = false;
+            boolean voidLike = false;
+            boolean endLike = false;
+            boolean crystalline = false;
+            boolean geothermal = false;
+            boolean tropical = false;
+            boolean fungal = false;
+
+            for (BiomeKind kind : biomes) {
+                switch (kind.category()) {
+                    case VOLCANIC -> volcanic++;
+                    case CAVE -> cave++;
+                    case WETLAND -> wetland++;
+                    case OCEAN, FRESHWATER, COAST -> aquatic++;
+                    case ARID -> arid++;
+                    default -> { }
+                }
+                if (kind.temperature() == BiomeKind.Temperature.FROZEN
+                        || kind.temperature() == BiomeKind.Temperature.COLD) frozen++;
+
+                brimstone |= kind == BiomeKind.BRIMSTONE_BARRENS;
+                basaltic |= kind == BiomeKind.BASALT_FIELDS || kind == BiomeKind.LAVA_DELTAS;
+                abyssal |= kind == BiomeKind.ABYSSAL_SEA || kind == BiomeKind.BRINE_SEA;
+                voidLike |= kind == BiomeKind.VOID_WASTES || kind == BiomeKind.OBSIDIAN_FIELDS;
+                endLike |= kind == BiomeKind.CHORUS_WASTES;
+                crystalline |= kind == BiomeKind.CRYSTAL_CAVES
+                        || kind == BiomeKind.GEODE_GARDEN
+                        || kind == BiomeKind.CRYSTAL_GARDEN
+                        || kind == BiomeKind.GLASS_FIELDS;
+                geothermal |= kind == BiomeKind.VOLCANIC_HIGHLANDS
+                        || kind == BiomeKind.BRIMSTONE_BARRENS
+                        || kind == BiomeKind.LAVA_DELTAS;
+                tropical |= kind == BiomeKind.RAINFOREST
+                        || kind == BiomeKind.MANGROVE_FOREST
+                        || kind == BiomeKind.TROPICAL_OCEAN
+                        || kind == BiomeKind.REEF;
+                fungal |= kind == BiomeKind.FUNGAL_FOREST || kind == BiomeKind.FUNGAL_CAVES;
+            }
+
+            return new ThemeSignals(
+                    volcanic * 2 >= total || biomes.contains(BiomeKind.EMBER_WASTES),
+                    brimstone,
+                    basaltic,
+                    abyssal,
+                    voidLike,
+                    endLike,
+                    crystalline,
+                    geothermal,
+                    frozen * 2 >= total,
+                    tropical,
+                    wetland * 2 >= total,
+                    aquatic * 2 >= total,
+                    arid * 2 >= total,
+                    fungal,
+                    cave * 2 >= total
+            );
+        }
     }
 
+    /** Counting words that need a plural relic: "Nine Lanterns", not "Nine Lantern". */
+    private static final Set<String> PLURAL_NUMBER_WORDS = Set.of(
+            "Seven", "Nine", "Thirteen", "Forty", "Hundred", "Twin",
+            "Three", "Five", "Eleven", "Seventeen", "Thirty", "Seventy"
+    );
+
     private static String buildDimensionName(Random r, DimensionLexicon lexicon, float avgTemp) {
-        return switch (r.nextInt(10)) {
+        return switch (r.nextInt(12)) {
             case 0 -> "The " + epithet(r, lexicon) + " " + titleNoun(r, lexicon);
             case 1 -> placeName(r, lexicon) + " " + place(r, lexicon);
-            case 2 -> pick(r, DIM_NUMBER_WORDS) + " " + relic(r, lexicon);
-            case 3 -> place(r, lexicon) + " of the " + epithet(r, lexicon) + " " + relic(r, lexicon);
-            case 4 -> properFragment(r, lexicon) + place(r, lexicon);
+            case 2 -> numberedRelic(r, lexicon);
+            case 3 -> "The " + titleNoun(r, lexicon) + " of " + placeName(r, lexicon);
+            case 4 -> compoundPlace(r, lexicon);
             case 5 -> placeName(r, lexicon);
             case 6 -> epithet(r, lexicon) + " " + place(r, lexicon);
             case 7 -> relic(r, lexicon) + " of " + placeName(r, lexicon);
             case 8 -> titleNoun(r, lexicon) + " Beyond the " + relic(r, lexicon);
+            case 9 -> possessiveName(r, lexicon);
+            case 10 -> epithet(r, lexicon) + " " + placeName(r, lexicon);
             default -> climateDescriptor(avgTemp, r) + " " + titleNoun(r, lexicon);
         };
+    }
+
+    /** "Vaeldor's Reach", "Morthaneth's Lantern" - a coined name owning a place or relic. */
+    private static String possessiveName(Random r, DimensionLexicon lexicon) {
+        String owner = placeName(r, lexicon);
+        String possessive = owner.endsWith("s") ? owner + "'" : owner + "'s";
+        String owned = r.nextBoolean() ? place(r, lexicon) : relic(r, lexicon);
+        return possessive + " " + owned;
+    }
+
+    private static String numberedRelic(Random r, DimensionLexicon lexicon) {
+        String number = pick(r, DIM_NUMBER_WORDS);
+        String relic = relic(r, lexicon);
+        return number + " " + (PLURAL_NUMBER_WORDS.contains(number) ? pluralize(relic) : relic);
+    }
+
+    private static String pluralize(String noun) {
+        if (noun.endsWith("y") && noun.length() > 1 && isConsonant(noun.charAt(noun.length() - 2))) {
+            return noun.substring(0, noun.length() - 1) + "ies";
+        }
+        if (noun.endsWith("s") || noun.endsWith("x") || noun.endsWith("ch") || noun.endsWith("sh")) {
+            return noun + "es";
+        }
+        return noun + "s";
+    }
+
+    /** "Moss" + "Marches" -> "Mossmarches" (one compound word, not "MossMarches"). */
+    private static String compoundPlace(Random r, DimensionLexicon lexicon) {
+        String fragment = properFragment(r, lexicon).toLowerCase(Locale.ROOT);
+        String place = place(r, lexicon).toLowerCase(Locale.ROOT);
+        if (place.startsWith(fragment)) {
+            return titleCase(place);
+        }
+        if (place.charAt(0) == fragment.charAt(fragment.length() - 1)) {
+            place = place.substring(1);
+        }
+        return titleCase(fragment + place);
     }
 
     private static String properFragment(Random r, DimensionLexicon lexicon) {
@@ -826,7 +971,15 @@ public final class SeedNameGenerator {
     }
 
     private static char consonantFill(char ch) {
-        return ch == 'd' ? 'o' : 'u';
+        // vary the bridging vowel by the consonant it follows, so coined names
+        // don't all share the same "-u-" sound
+        return switch (ch) {
+            case 'b', 'd', 'p' -> 'o';
+            case 'k', 'g', 'q' -> 'a';
+            case 'l', 'r', 'n', 'm' -> 'e';
+            case 't', 's', 'x', 'z' -> 'i';
+            default -> 'u';
+        };
     }
 
     private static String titleCase(String text) {
@@ -841,18 +994,12 @@ public final class SeedNameGenerator {
         return pick(r, DIM_ANCIENT_PREFIXES) + pick(r, DIM_ANCIENT_SUFFIXES);
     }
 
-    private static String climateDimensionName(Random r, TerrainProfile profile, float avgTemp, String fallback) {
-        if (profile == TerrainProfile.INFERNAL ||
-                profile == TerrainProfile.VOID ||
-                profile == TerrainProfile.ABYSSAL) {
-            return fallback;
-        }
-
-        String descriptor = climateDescriptor(avgTemp, r);
+    private static String climateDimensionName(Random random, float averageTemperature, String fallback) {
+        String descriptor = climateDescriptor(averageTemperature, random);
         if (fallback.startsWith("The ")) {
             return "The " + descriptor + " " + fallback.substring(4);
         }
-        return descriptor + " " + fallback;
+        return combinePrefix(descriptor, fallback);
     }
 
     private static String climateDescriptor(float avgTemp, Random r) {

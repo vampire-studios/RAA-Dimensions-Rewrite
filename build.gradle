@@ -25,13 +25,25 @@ repositories {
     mavenCentral()
     mavenLocal()
     maven { url = 'https://maven.siphalor.de' }
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = "Modrinth"
+                url = "https://api.modrinth.com/maven"
+            }
+        }
+        filter {
+            includeGroup "maven.modrinth"
+        }
+    }
 }
 
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
-    implementation("net.vampirestudios:packwright:1.0.1+build.1-26.3")
+    implementation("net.vampirestudios:packwright:1.0.2+build.5-26.3")
+    implementation "com.nerjal:runtime_registry_extender:0.1-beta.7-26.3"
 }
 
 processResources {
