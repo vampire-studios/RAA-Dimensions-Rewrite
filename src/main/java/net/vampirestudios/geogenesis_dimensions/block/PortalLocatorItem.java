@@ -22,6 +22,7 @@ public class PortalLocatorItem extends Item {
 			OverworldPortalStructure.PORTAL_SHRINES_TAG
 	);
 	private static final int SEARCH_RADIUS = 128;
+	private static final int COOLDOWN_TICKS = 100;
 
 	public PortalLocatorItem(Properties properties) {
 		super(properties);
@@ -38,6 +39,7 @@ public class PortalLocatorItem extends Item {
 			return InteractionResult.SUCCESS;
 		}
 
+		player.getCooldowns().addCooldown(player.getItemInHand(hand), COOLDOWN_TICKS);
 		BlockPos nearest = serverLevel.findNearestMapStructure(PORTAL_SHRINES, player.blockPosition(), SEARCH_RADIUS, false);
 		if (nearest == null) {
 			player.sendSystemMessage(Component.translatable("item." + MOD_ID + ".portal_locator.not_found"));

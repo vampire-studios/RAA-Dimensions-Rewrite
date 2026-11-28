@@ -6,6 +6,8 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.util.GsonHelper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -16,6 +18,8 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.MOD_ID;
+import static net.vampirestudios.geogenesis_dimensions.WorldgenMath.clamp;
+import static net.vampirestudios.geogenesis_dimensions.WorldgenMath.randomBetween;
 
 /**
  * Mod config: how many dimensions to generate per world, how big each one is, and
@@ -31,7 +35,10 @@ public record GeogenesisDimensionsConfig(
 		TreeSettings treeSettings,
 		StructureSettings structureSettings,
 		VisualSettings visualSettings,
-		Map<TerrainShape, Integer> terrainShapeWeights
+		PortalSettings portalSettings,
+		Map<TerrainShape, Integer> terrainShapeWeights,
+		EnvironmentSettings environmentSettings,
+		boolean debugDumpPacks
 ) {
 	public static final int MAX_STONE_TYPES_PER_DIMENSION = 32;
 	public static final int MAX_WOOD_TYPES_PER_DIMENSION = 32;
@@ -55,18 +62,29 @@ public record GeogenesisDimensionsConfig(
 					.forGetter(GeogenesisDimensionsConfig::structureSettings),
 			VisualSettings.CODEC.optionalFieldOf("visual_settings", VisualSettings.defaults())
 					.forGetter(GeogenesisDimensionsConfig::visualSettings),
+			PortalSettings.CODEC.optionalFieldOf("portal_settings", PortalSettings.defaults())
+					.forGetter(GeogenesisDimensionsConfig::portalSettings),
 			TERRAIN_SHAPE_WEIGHTS_CODEC.optionalFieldOf("terrain_shape_weights", defaultWeights())
-					.forGetter(GeogenesisDimensionsConfig::terrainShapeWeights)
+					.forGetter(GeogenesisDimensionsConfig::terrainShapeWeights),
+			EnvironmentSettings.CODEC.optionalFieldOf("environment_settings", EnvironmentSettings.defaults())
+					.forGetter(GeogenesisDimensionsConfig::environmentSettings),
+			Codec.BOOL.optionalFieldOf("debug_dump_packs", false)
+					.forGetter(GeogenesisDimensionsConfig::debugDumpPacks)
 	).apply(i, GeogenesisDimensionsConfig::new));
 
 	public GeogenesisDimensionsConfig {
+		dimensionsPerWorld = clamp(dimensionsPerWorld, 1, 32);
+		biomeCountMin = clamp(biomeCountMin, 1, 500);
+		biomeCountMax = clamp(biomeCountMax, biomeCountMin, 500);
 		materialSettings = materialSettings == null ? MaterialSettings.defaults() : materialSettings;
 		treeSettings = treeSettings == null ? TreeSettings.defaults() : treeSettings;
 		structureSettings = structureSettings == null ? StructureSettings.defaults() : structureSettings;
 		visualSettings = visualSettings == null ? VisualSettings.defaults() : visualSettings;
+		portalSettings = portalSettings == null ? PortalSettings.defaults() : portalSettings;
 		terrainShapeWeights = terrainShapeWeights == null || terrainShapeWeights.isEmpty()
 				? defaultWeights()
 				: new EnumMap<>(terrainShapeWeights);
+		environmentSettings = environmentSettings == null ? EnvironmentSettings.defaults() : environmentSettings;
 	}
 
 	public static GeogenesisDimensionsConfig defaults() {
@@ -78,8 +96,45 @@ public record GeogenesisDimensionsConfig(
 				TreeSettings.defaults(),
 				StructureSettings.defaults(),
 				VisualSettings.defaults(),
-				defaultWeights()
+				PortalSettings.defaults(),
+				defaultWeights(),
+				EnvironmentSettings.defaults(),
+				false
 		);
+	}
+
+	/**
+	 * World rules the mod applies at runtime: altered gravity on moons, planetoids, and
+	 * heavy tectonic worlds, plus occasional hazardous atmospheres and beneficial boons.
+	 *
+	 * @param hazardChance chance that an eligible dimension gets a hazard
+	 * @param boonChance   chance that an eligible dimension gets an ambient boon
+	 */
+	public record EnvironmentSettings(
+			boolean lowGravityEnabled,
+			boolean highGravityEnabled,
+			boolean hazardsEnabled,
+			float hazardChance,
+			boolean boonsEnabled,
+			float boonChance
+	) {
+		public static final Codec<EnvironmentSettings> CODEC = RecordCodecBuilder.create(i -> i.group(
+				Codec.BOOL.optionalFieldOf("low_gravity_enabled", true).forGetter(EnvironmentSettings::lowGravityEnabled),
+				Codec.BOOL.optionalFieldOf("high_gravity_enabled", true).forGetter(EnvironmentSettings::highGravityEnabled),
+				Codec.BOOL.optionalFieldOf("hazards_enabled", true).forGetter(EnvironmentSettings::hazardsEnabled),
+				Codec.floatRange(0.0f, 1.0f).optionalFieldOf("hazard_chance", 0.25f).forGetter(EnvironmentSettings::hazardChance),
+				Codec.BOOL.optionalFieldOf("boons_enabled", true).forGetter(EnvironmentSettings::boonsEnabled),
+				Codec.floatRange(0.0f, 1.0f).optionalFieldOf("boon_chance", 0.25f).forGetter(EnvironmentSettings::boonChance)
+		).apply(i, EnvironmentSettings::new));
+
+		public EnvironmentSettings(boolean lowGravityEnabled, boolean highGravityEnabled,
+		                           boolean hazardsEnabled, float hazardChance) {
+			this(lowGravityEnabled, highGravityEnabled, hazardsEnabled, hazardChance, true, 0.25f);
+		}
+
+		public static EnvironmentSettings defaults() {
+			return new EnvironmentSettings(true, true, true, 0.25f, true, 0.25f);
+		}
 	}
 
 	public static int maxMaterialIndex() {
@@ -100,10 +155,15 @@ public record GeogenesisDimensionsConfig(
 					cfg.treeSettings,
 					cfg.structureSettings,
 					cfg.visualSettings,
-					cfg.terrainShapeWeights
+					cfg.portalSettings,
+					cfg.terrainShapeWeights,
+					cfg.environmentSettings,
+					cfg.debugDumpPacks
 			);
 		}
-		if (cfg.terrainShapeWeights.equals(legacyDefaultWeights())) {
+		if (cfg.terrainShapeWeights.equals(legacyDefaultWeights())
+				|| cfg.terrainShapeWeights.equals(previousDefaultWeights())
+				|| cfg.terrainShapeWeights.equals(fourteenShapeDefaultWeights())) {
 			return new GeogenesisDimensionsConfig(
 					cfg.dimensionsPerWorld,
 					cfg.biomeCountMin,
@@ -112,7 +172,10 @@ public record GeogenesisDimensionsConfig(
 					cfg.treeSettings,
 					cfg.structureSettings,
 					cfg.visualSettings,
-					defaultWeights()
+					cfg.portalSettings,
+					defaultWeights(),
+					cfg.environmentSettings,
+					cfg.debugDumpPacks
 			);
 		}
 		return cfg;
@@ -143,11 +206,11 @@ public record GeogenesisDimensionsConfig(
 		}
 
 		public int rollStoneCount(java.util.Random random) {
-			return roll(random, stoneTypesMin, stoneTypesMax);
+			return randomBetween(random, stoneTypesMin, stoneTypesMax);
 		}
 
 		public int rollWoodCount(java.util.Random random) {
-			return roll(random, woodTypesMin, woodTypesMax);
+			return randomBetween(random, woodTypesMin, woodTypesMax);
 		}
 	}
 
@@ -177,15 +240,17 @@ public record GeogenesisDimensionsConfig(
 
 	public record StructureSettings(
 			boolean themedRuinsEnabled,
-			boolean materialCairnsEnabled
+			boolean materialCairnsEnabled,
+			boolean jigsawStructuresEnabled
 	) {
 		public static final Codec<StructureSettings> CODEC = RecordCodecBuilder.create(i -> i.group(
 				Codec.BOOL.optionalFieldOf("themed_ruins_enabled", true).forGetter(StructureSettings::themedRuinsEnabled),
-				Codec.BOOL.optionalFieldOf("material_cairns_enabled", true).forGetter(StructureSettings::materialCairnsEnabled)
+				Codec.BOOL.optionalFieldOf("material_cairns_enabled", true).forGetter(StructureSettings::materialCairnsEnabled),
+				Codec.BOOL.optionalFieldOf("jigsaw_structures_enabled", true).forGetter(StructureSettings::jigsawStructuresEnabled)
 		).apply(i, StructureSettings::new));
 
 		public static StructureSettings defaults() {
-			return new StructureSettings(true, true);
+			return new StructureSettings(true, true, true);
 		}
 	}
 
@@ -218,26 +283,92 @@ public record GeogenesisDimensionsConfig(
 		}
 	}
 
+	public record PortalSettings(
+			boolean framePortalsEnabled,
+			boolean ringPortalsEnabled,
+			boolean shrinePortalsEnabled,
+			boolean poolRitualPortalsEnabled,
+			boolean naturalRiftsEnabled,
+			boolean consumeKeyOnActivate,
+			boolean allowAnyStoneFrame
+	) {
+		public static final Codec<PortalSettings> CODEC = RecordCodecBuilder.create(i -> i.group(
+				Codec.BOOL.optionalFieldOf("frame_portals_enabled", true).forGetter(PortalSettings::framePortalsEnabled),
+				Codec.BOOL.optionalFieldOf("ring_portals_enabled", true).forGetter(PortalSettings::ringPortalsEnabled),
+				Codec.BOOL.optionalFieldOf("shrine_portals_enabled", true).forGetter(PortalSettings::shrinePortalsEnabled),
+				Codec.BOOL.optionalFieldOf("pool_ritual_portals_enabled", true).forGetter(PortalSettings::poolRitualPortalsEnabled),
+				Codec.BOOL.optionalFieldOf("natural_rifts_enabled", true).forGetter(PortalSettings::naturalRiftsEnabled),
+				Codec.BOOL.optionalFieldOf("consume_key_on_activate", true).forGetter(PortalSettings::consumeKeyOnActivate),
+				Codec.BOOL.optionalFieldOf("allow_any_stone_frame", true).forGetter(PortalSettings::allowAnyStoneFrame)
+		).apply(i, PortalSettings::new));
+
+		public static PortalSettings defaults() {
+			return new PortalSettings(true, true, true, true, true, true, true);
+		}
+	}
+
 	/**
-	 * Default shape weights: most generated dimensions should feel broadly
-	 * explorable and surface-like, with stranger topologies as occasional finds.
+	 * Balanced archetype weights across Overworld-like (~25%), Nether-like (~24%),
+	 * End-like (~22%), and Alien / Fantasy (~29%) worlds so every generated world
+	 * contains a vivid mix of dramatic landscapes and surreal topologies.
 	 */
 	public static Map<TerrainShape, Integer> defaultWeights() {
+		Map<TerrainShape, Integer> weights = fourteenShapeDefaultWeights();
+		// Newer worlds: sinkholes, moons, ocean worlds, dreamscapes and the rest
+		weights.put(TerrainShape.SINKHOLE, 6);
+		weights.put(TerrainShape.GLACIAL, 6);
+		weights.put(TerrainShape.MEGAFLORA, 6);
+		weights.put(TerrainShape.PLANETOIDS, 5);
+		weights.put(TerrainShape.CLOUD_SEA, 5);
+		weights.put(TerrainShape.DRAINED_OCEAN, 5);
+		weights.put(TerrainShape.SUBMERGED, 5);
+		weights.put(TerrainShape.LUNAR, 5);
+		weights.put(TerrainShape.MIRROR, 3);
+		weights.put(TerrainShape.MEGASTRUCTURE, 3);
+		weights.put(TerrainShape.RINGWORLD, 3);
+		return weights;
+	}
+
+	/** The defaults from before the newer shapes existed; configs still on these get upgraded. */
+	private static Map<TerrainShape, Integer> fourteenShapeDefaultWeights() {
 		Map<TerrainShape, Integer> weights = new EnumMap<>(TerrainShape.class);
-		weights.put(TerrainShape.SURFACE, 60);
-		weights.put(TerrainShape.DUAL_SURFACE, 10);
-		weights.put(TerrainShape.LAYERED, 8);
-		weights.put(TerrainShape.CAVERNOUS, 6);
-		weights.put(TerrainShape.FLOATING_ISLANDS, 5);
-		weights.put(TerrainShape.CEILING, 3);
-		weights.put(TerrainShape.INTERIOR, 3);
-		weights.put(TerrainShape.POCKETED, 3);
-		weights.put(TerrainShape.FRAGMENTED, 2);
-		weights.put(TerrainShape.TUBULAR, 2);
-		weights.put(TerrainShape.COLUMNAR, 2);
-		weights.put(TerrainShape.CELLULAR, 2);
-		weights.put(TerrainShape.ISOLATED_LAYERS, 2);
-		weights.put(TerrainShape.VOID, 1);
+		// Overworld-like (and occasional alien-warped surface worlds)
+		weights.put(TerrainShape.SURFACE, 38);
+		// Nether-like enclosed vault & hanging ceiling worlds
+		weights.put(TerrainShape.DUAL_SURFACE, 12);
+		weights.put(TerrainShape.CAVERNOUS, 12);
+		weights.put(TerrainShape.CEILING, 5);
+		// End-like floating archipelagos, shattered shards & astral void
+		weights.put(TerrainShape.FLOATING_ISLANDS, 14);
+		weights.put(TerrainShape.FRAGMENTED, 7);
+		weights.put(TerrainShape.VOID, 5);
+		// Alien / Fantasy mega-topologies
+		weights.put(TerrainShape.LAYERED, 10);
+		weights.put(TerrainShape.COLUMNAR, 9);
+		weights.put(TerrainShape.INTERIOR, 8);
+		weights.put(TerrainShape.TUBULAR, 5);
+		weights.put(TerrainShape.CELLULAR, 4);
+		weights.put(TerrainShape.POCKETED, 4);
+		weights.put(TerrainShape.ISOLATED_LAYERS, 5);
+		return weights;
+	}
+
+	private static Map<TerrainShape, Integer> previousDefaultWeights() {
+		Map<TerrainShape, Integer> weights = new EnumMap<>(TerrainShape.class);
+		weights.put(TerrainShape.SURFACE, 42);
+		weights.put(TerrainShape.DUAL_SURFACE, 11);
+		weights.put(TerrainShape.LAYERED, 10);
+		weights.put(TerrainShape.FLOATING_ISLANDS, 10);
+		weights.put(TerrainShape.CAVERNOUS, 8);
+		weights.put(TerrainShape.INTERIOR, 6);
+		weights.put(TerrainShape.COLUMNAR, 5);
+		weights.put(TerrainShape.POCKETED, 5);
+		weights.put(TerrainShape.CEILING, 4);
+		weights.put(TerrainShape.TUBULAR, 4);
+		weights.put(TerrainShape.CELLULAR, 4);
+		weights.put(TerrainShape.FRAGMENTED, 4);
+		weights.put(TerrainShape.ISOLATED_LAYERS, 4);
+		weights.put(TerrainShape.VOID, 2);
 		return weights;
 	}
 
@@ -276,22 +407,16 @@ public record GeogenesisDimensionsConfig(
 
 	private static Map<String, Integer> encodeTerrainShapeWeights(Map<TerrainShape, Integer> weights) {
 		Map<String, Integer> encoded = new LinkedHashMap<>();
-		for (Map.Entry<TerrainShape, Integer> entry : weights.entrySet()) {
-			encoded.put(entry.getKey().name(), entry.getValue());
+		for (TerrainShape shape : TerrainShape.values()) {
+			encoded.put(shape.name(), weights.getOrDefault(shape, 0));
 		}
 		return encoded;
 	}
 
-	private static int roll(java.util.Random random, int min, int max) {
-		return min >= max ? min : min + random.nextInt(max - min + 1);
-	}
-
-	private static int clamp(int value, int min, int max) {
-		return Math.max(min, Math.min(max, value));
-	}
 
 	// ----- State / IO (mirrors GeogenesisConfig) -----
 
+	private static final Logger LOGGER = LoggerFactory.getLogger(GeogenesisDimensionsConfig.class);
 	private static final AtomicReference<GeogenesisDimensionsConfig> ACTIVE = new AtomicReference<>(defaults());
 	private static Path CONFIG_PATH;
 
@@ -301,99 +426,52 @@ public record GeogenesisDimensionsConfig(
 
 	public static void init(Path gameDir) {
 		CONFIG_PATH = gameDir.resolve("config/" + MOD_ID + "/config.json");
-		try {
-			if (Files.notExists(CONFIG_PATH)) save(defaults());
-		} catch (IOException ignored) {
+		if (Files.notExists(CONFIG_PATH)) {
+			trySave(defaults());
 		}
 		load();
 	}
 
 	public static void load() {
-		try {
-			var json = GsonHelper.parse(Files.newBufferedReader(CONFIG_PATH));
-			// The pre-split terrain_profile_weights option was never applied to
-			// generation, so there is no user intent to carry over; drop the stale
-			// key and let the save below rewrite the file with shape weights.
-			json.remove("terrain_profile_weights");
-			var result = CODEC.parse(JsonOps.INSTANCE, json);
-			result.resultOrPartial(err -> log("[Config] " + err))
-					.ifPresentOrElse(cfg -> {
-						GeogenesisDimensionsConfig upgraded = upgradeLegacyDefaults(cfg);
-						ACTIVE.set(upgraded);
-						try {
-							save(upgraded);
-						} catch (IOException ignored) {
-						}
-					}, () -> log("[Config] Using defaults"));
-		} catch (Exception e) {
-			log("[Config] Failed to read: " + e.getMessage());
+		JsonObject json;
+		try (var reader = Files.newBufferedReader(CONFIG_PATH)) {
+			json = GsonHelper.parse(reader);
+		} catch (IOException | RuntimeException e) {
+			// Keep the broken file untouched so the user can fix it; don't overwrite it.
+			LOGGER.error("Failed to read config {}, using defaults for this session", CONFIG_PATH, e);
 			ACTIVE.set(defaults());
+			return;
+		}
+
+		// The pre-split terrain_profile_weights option was never applied to
+		// generation, so there is no user intent to carry over; drop the stale
+		// key and let the save below rewrite the file with shape weights.
+		json.remove("terrain_profile_weights");
+		CODEC.parse(JsonOps.INSTANCE, json)
+				.resultOrPartial(err -> LOGGER.warn("Problem in config {}: {}", CONFIG_PATH, err))
+				.ifPresentOrElse(cfg -> {
+					GeogenesisDimensionsConfig upgraded = upgradeLegacyDefaults(cfg);
+					ACTIVE.set(upgraded);
+					trySave(upgraded);
+				}, () -> {
+					LOGGER.warn("Config {} could not be parsed, using defaults for this session", CONFIG_PATH);
+					ACTIVE.set(defaults());
+				});
+	}
+
+	private static void trySave(GeogenesisDimensionsConfig cfg) {
+		try {
+			save(cfg);
+		} catch (IOException e) {
+			LOGGER.error("Failed to write config {}", CONFIG_PATH, e);
 		}
 	}
 
 	public static void save(GeogenesisDimensionsConfig cfg) throws IOException {
 		Files.createDirectories(CONFIG_PATH.getParent());
+		var encoded = CODEC.encodeStart(JsonOps.INSTANCE, cfg)
+				.getOrThrow(err -> new IOException("Failed to encode config: " + err));
 		var gson = new GsonBuilder().setPrettyPrinting().create();
-		Files.writeString(CONFIG_PATH, gson.toJson(fullJson(cfg)));
-	}
-
-	private static JsonObject fullJson(GeogenesisDimensionsConfig cfg) {
-		JsonObject root = new JsonObject();
-		root.addProperty("dimensions_per_world", cfg.dimensionsPerWorld());
-		root.addProperty("biome_count_min", cfg.biomeCountMin());
-		root.addProperty("biome_count_max", cfg.biomeCountMax());
-		root.add("material_settings", materialSettingsJson(cfg.materialSettings()));
-		root.add("tree_settings", treeSettingsJson(cfg.treeSettings()));
-		root.add("structure_settings", structureSettingsJson(cfg.structureSettings()));
-		root.add("visual_settings", visualSettingsJson(cfg.visualSettings()));
-		root.add("terrain_shape_weights", terrainShapeWeightsJson(cfg.terrainShapeWeights()));
-		return root;
-	}
-
-	private static JsonObject materialSettingsJson(MaterialSettings settings) {
-		JsonObject json = new JsonObject();
-		json.addProperty("stone_types_min", settings.stoneTypesMin());
-		json.addProperty("stone_types_max", settings.stoneTypesMax());
-		json.addProperty("wood_types_min", settings.woodTypesMin());
-		json.addProperty("wood_types_max", settings.woodTypesMax());
-		return json;
-	}
-
-	private static JsonObject treeSettingsJson(TreeSettings settings) {
-		JsonObject json = new JsonObject();
-		json.addProperty("custom_trees_enabled", settings.customTreesEnabled());
-		json.addProperty("replace_vanilla_trees", settings.replaceVanillaTrees());
-		json.addProperty("custom_tree_placement_percent", settings.customTreePlacementPercent());
-		return json;
-	}
-
-	private static JsonObject structureSettingsJson(StructureSettings settings) {
-		JsonObject json = new JsonObject();
-		json.addProperty("themed_ruins_enabled", settings.themedRuinsEnabled());
-		json.addProperty("material_cairns_enabled", settings.materialCairnsEnabled());
-		return json;
-	}
-
-	private static JsonObject visualSettingsJson(VisualSettings settings) {
-		JsonObject json = new JsonObject();
-		json.addProperty("biome_color_variation_enabled", settings.biomeColorVariationEnabled());
-		json.addProperty("sky_color_variation", settings.skyColorVariation());
-		json.addProperty("fog_color_variation", settings.fogColorVariation());
-		json.addProperty("water_color_variation", settings.waterColorVariation());
-		json.addProperty("plant_color_variation", settings.plantColorVariation());
-		json.addProperty("plant_palette_diversity_enabled", settings.plantPaletteDiversityEnabled());
-		return json;
-	}
-
-	private static JsonObject terrainShapeWeightsJson(Map<TerrainShape, Integer> weights) {
-		JsonObject json = new JsonObject();
-		for (TerrainShape shape : TerrainShape.values()) {
-			json.addProperty(shape.name(), weights.getOrDefault(shape, 0));
-		}
-		return json;
-	}
-
-	private static void log(String s) {
-		System.out.println("[GeogenesisDimensions] " + s);
+		Files.writeString(CONFIG_PATH, gson.toJson(encoded));
 	}
 }

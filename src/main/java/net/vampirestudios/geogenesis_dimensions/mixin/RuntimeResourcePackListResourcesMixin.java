@@ -50,13 +50,19 @@ public abstract class RuntimeResourcePackListResourcesMixin {
 			PackResources.ResourceOutput consumer, CallbackInfo ci) {
 		this.lock();
 		try {
+			String normalizedPrefix = prefix == null ? "" : prefix;
+			while (normalizedPrefix.endsWith("/")) {
+				normalizedPrefix = normalizedPrefix.substring(0, normalizedPrefix.length() - 1);
+			}
+			String folderPrefix = normalizedPrefix.isEmpty() ? "" : normalizedPrefix + "/";
+
 			for (Map.Entry<Identifier, Supplier<byte[]>> entry : this.getSys(type).entrySet()) {
 				Identifier identifier = entry.getKey();
 				Supplier<byte[]> supplier = entry.getValue();
 				if (supplier == null) continue;
+				if (!identifier.getNamespace().equals(namespace)) continue;
 				String path = identifier.getPath();
-				if (identifier.getNamespace().equals(namespace)
-						&& (path.equals(prefix) || path.startsWith(prefix + "/"))) {
+				if (normalizedPrefix.isEmpty() || path.equals(normalizedPrefix) || path.startsWith(folderPrefix)) {
 					consumer.accept(identifier, () -> new ByteArrayInputStream(supplier.get()));
 				}
 			}

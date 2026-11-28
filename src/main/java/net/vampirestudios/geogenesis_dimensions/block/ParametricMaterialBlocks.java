@@ -1,12 +1,16 @@
 package net.vampirestudios.geogenesis_dimensions.block;
 
+import net.fabricmc.fabric.api.item.v1.BlockTransformerEvents;
 import net.fabricmc.fabric.api.object.builder.v1.block.type.BlockSetTypeBuilder;
 import net.fabricmc.fabric.api.object.builder.v1.block.type.WoodTypeBuilder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.BlockTransformer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.component.BlockTransformers;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ButtonBlock;
@@ -18,18 +22,23 @@ import net.minecraft.world.level.block.PressurePlateBlock;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SaplingBlock;
 import net.minecraft.world.level.block.SlabBlock;
-import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.grower.TreeGrower;
-import net.minecraft.world.level.block.sounds.AmbientLeavesBlockSoundPlayer;
+import net.minecraft.world.level.block.sounds.BlockSoundSets;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockSetType;
 import net.minecraft.world.level.block.state.properties.WoodType;
+import net.minecraft.world.level.levelgen.blockpredicates.BlockPredicate;
+import net.minecraft.world.level.levelgen.feature.stateproviders.CopyPropertiesProvider;
+import net.minecraft.world.level.levelgen.feature.stateproviders.RuleBasedStateProvider;
 import net.vampirestudios.geogenesis_dimensions.material.MaterialDefinition;
+import net.vampirestudios.geogenesis_dimensions.material.MaterialRoster;
 import net.vampirestudios.geogenesis_dimensions.registry.MaterialRegistryHandles;
+
+import java.util.Optional;
 
 import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.modId;
 
@@ -51,28 +60,56 @@ public final class ParametricMaterialBlocks {
 	private ParametricMaterialBlocks() {}
 
 	public static void init() {
-		BLOCK_SET_TYPE = new BlockSetTypeBuilder().register(modId("material"));
-		WOOD_TYPE = new WoodTypeBuilder().register(modId("material"), BLOCK_SET_TYPE);
+		BLOCK_SET_TYPE = new BlockSetTypeBuilder().build();
+		WOOD_TYPE = new WoodTypeBuilder().build(modId("material"), BLOCK_SET_TYPE);
+		registerAxeStripping();
+	}
+
+	private static void registerAxeStripping() {
+		BlockTransformerEvents.MODIFY.register((key, transforms, source, registries) -> {
+			if (!key.equals(BlockTransformers.AXE)) return;
+
+			RuleBasedStateProvider.Builder rules = RuleBasedStateProvider.builder();
+			boolean any = false;
+			for (MaterialDefinition def : MaterialRoster.all()) {
+				if (def.family() != MaterialDefinition.Family.WOOD) continue;
+				any |= addStripRule(rules, def.index(), MaterialShape.LOG, MaterialShape.STRIPPED_LOG);
+				any |= addStripRule(rules, def.index(), MaterialShape.WOOD, MaterialShape.STRIPPED_WOOD);
+			}
+			if (any) {
+				transforms.add(BlockTransformer.BlockTransformData.builder(rules.build())
+						.sound(SoundEvents.AXE_STRIP)
+						.build());
+			}
+		});
+	}
+
+	private static boolean addStripRule(RuleBasedStateProvider.Builder rules, int woodIndex, MaterialShape raw, MaterialShape stripped) {
+		Block rawBlock = MaterialRegistryHandles.block(MaterialDefinition.Family.WOOD, woodIndex, raw).orElse(null);
+		Block strippedBlock = MaterialRegistryHandles.block(MaterialDefinition.Family.WOOD, woodIndex, stripped).orElse(null);
+		if (rawBlock == null || strippedBlock == null) return false;
+		rules.ifTrueThenProvide(BlockPredicate.matchesBlocks(rawBlock), new CopyPropertiesProvider(strippedBlock));
+		return true;
 	}
 
 	public static BlockBehaviour.Properties stoneProps() {
-		return BlockBehaviour.Properties.of().strength(1.5F, 6.0F).sound(SoundType.STONE).requiresCorrectToolForDrops();
+		return BlockBehaviour.Properties.of().strength(1.5F, 6.0F).sound(BlockSoundSets.STONE).requiresCorrectToolForDrops();
 	}
 
 	public static BlockBehaviour.Properties woodProps() {
-		return BlockBehaviour.Properties.of().strength(2.0F, 3.0F).sound(SoundType.WOOD).ignitedByLava();
+		return BlockBehaviour.Properties.of().strength(2.0F, 3.0F).sound(BlockSoundSets.WOOD).ignitedByLava();
 	}
 
 	public static BlockBehaviour.Properties leavesProps() {
-		return BlockBehaviour.Properties.of().strength(0.2F).sound(SoundType.GRASS).noOcclusion()
+		return BlockBehaviour.Properties.of().strength(0.2F).sound(BlockSoundSets.GRASS).noOcclusion()
 				.isValidSpawn((state, level, pos, type) -> false)
 				.isSuffocating((state, level, pos) -> false)
-				.isViewBlocking((state, level, pos) -> false)
+				.isViewBlocking((state, level, pos, box) -> false)
 				.ignitedByLava();
 	}
 
 	public static BlockBehaviour.Properties saplingProps() {
-		return BlockBehaviour.Properties.of().strength(0.0F).sound(SoundType.GRASS).noCollision().randomTicks().noOcclusion();
+		return BlockBehaviour.Properties.of().strength(0.0F).sound(BlockSoundSets.GRASS).noCollision().randomTicks().noOcclusion();
 	}
 
 	// ---------------------------------------------------------------------
@@ -237,7 +274,7 @@ public final class ParametricMaterialBlocks {
 		private final MaterialDefinition definition;
 
 		public MaterialLeavesBlock(BlockBehaviour.Properties properties, MaterialDefinition definition) {
-			super(AmbientLeavesBlockSoundPlayer.noAmbientSound(), properties);
+			super(Optional.empty(), properties);
 			this.definition = definition;
 		}
 
@@ -268,6 +305,10 @@ public final class ParametricMaterialBlocks {
 
 		@Override
 		public void advanceTree(ServerLevel level, BlockPos pos, BlockState state, RandomSource random) {
+			if (state.getValue(STAGE) == 0) {
+				level.setBlock(pos, state.cycle(STAGE), Block.UPDATE_NONE);
+				return;
+			}
 			Block log = MaterialRegistryHandles.block(MaterialDefinition.Family.WOOD, definition.index(), MaterialShape.LOG).orElse(null);
 			Block leaves = MaterialRegistryHandles.block(MaterialDefinition.Family.LEAVES, definition.linkedIndex(), MaterialShape.LEAVES).orElse(null);
 			if (log == null || leaves == null) return;

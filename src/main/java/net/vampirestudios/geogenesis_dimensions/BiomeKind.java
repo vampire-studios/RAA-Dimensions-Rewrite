@@ -89,7 +89,25 @@ public enum BiomeKind {
 	CHORUS_WASTES(Category.EXOTIC, Temperature.VARIABLE, Moisture.DRY, VisualResponse.EXOTIC),
 	VOID_WASTES(Category.EXOTIC, Temperature.COLD, Moisture.PARCHED, VisualResponse.DARK),
 	OBSIDIAN_FIELDS(Category.EXOTIC, Temperature.VARIABLE, Moisture.PARCHED, VisualResponse.DARK),
-	CRYSTAL_GARDEN(Category.EXOTIC, Temperature.VARIABLE, Moisture.HUMID, VisualResponse.EXOTIC);
+	CRYSTAL_GARDEN(Category.EXOTIC, Temperature.VARIABLE, Moisture.HUMID, VisualResponse.EXOTIC),
+
+	// New-world ecologies
+	GLACIER(Category.ROCKY, Temperature.FROZEN, Moisture.DRY, VisualResponse.BARREN),
+	DRY_SEABED(Category.ARID, Temperature.WARM, Moisture.PARCHED, VisualResponse.BARREN),
+	LUNAR_REGOLITH(Category.EXOTIC, Temperature.COLD, Moisture.PARCHED, VisualResponse.BARREN),
+	CLOUD_FIELDS(Category.EXOTIC, Temperature.COOL, Moisture.HUMID, VisualResponse.EXOTIC),
+	LIMINAL_HALLS(Category.EXOTIC, Temperature.TEMPERATE, Moisture.DRY, VisualResponse.DARK),
+
+	// Further zones of the built world (MEGASTRUCTURE): tiled pool halls, unlit halls, concrete
+	// parking decks, hot maintenance levels full of pipes, server vaults, dead malls, and archive stacks
+	POOLROOMS(Category.EXOTIC, Temperature.WARM, Moisture.HUMID, VisualResponse.AQUATIC),
+	LIGHTS_OUT(Category.EXOTIC, Temperature.COOL, Moisture.DRY, VisualResponse.DARK),
+	PARKING_LEVEL(Category.EXOTIC, Temperature.COOL, Moisture.DRY, VisualResponse.BARREN),
+	PIPE_WORKS(Category.EXOTIC, Temperature.WARM, Moisture.HUMID, VisualResponse.DARK),
+	SERVER_VAULTS(Category.EXOTIC, Temperature.COOL, Moisture.DRY, VisualResponse.DARK),
+	ATRIUM_MALL(Category.EXOTIC, Temperature.TEMPERATE, Moisture.MODERATE, VisualResponse.EXOTIC),
+	ARCHIVE_STACKS(Category.EXOTIC, Temperature.TEMPERATE, Moisture.DRY, VisualResponse.DARK),
+	LIMINAL_HOTEL(Category.EXOTIC, Temperature.WARM, Moisture.DRY, VisualResponse.EXOTIC);
 
 	private final Category category;
 	private final Temperature temperature;
@@ -129,6 +147,15 @@ public enum BiomeKind {
 
 	public boolean allowsVeryDarkWater() {
 		return visualResponse.allowsVeryDarkWater();
+	}
+
+	/** Whether this is a zone of the built world: rooms and halls rather than a landscape. */
+	public boolean builtZone() {
+		return switch (this) {
+			case LIMINAL_HALLS, POOLROOMS, LIGHTS_OUT, PARKING_LEVEL, PIPE_WORKS,
+					SERVER_VAULTS, ATRIUM_MALL, ARCHIVE_STACKS, LIMINAL_HOTEL -> true;
+			default -> false;
+		};
 	}
 
 	public enum Category {

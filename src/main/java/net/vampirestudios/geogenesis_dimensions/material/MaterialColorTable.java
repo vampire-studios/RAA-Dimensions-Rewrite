@@ -1,7 +1,7 @@
 package net.vampirestudios.geogenesis_dimensions.material;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Runtime color table for the shared parametric material blocks.
@@ -9,12 +9,16 @@ import java.util.Map;
  * This mirrors the Geogenesis: Materials approach more closely than baked per-index
  * textures: models stay neutral and tinted block rendering resolves color from the
  * live {@code mat} index.
+ * <p>
+ * Written from the registry load / network configuration threads and read from the
+ * render thread (block and item tinting), so the tables are concurrent maps.
  */
 public final class MaterialColorTable {
 	private static final int DEFAULT_COLOR = 0xFFFFFF;
-	private static final Map<Integer, Integer> STONE_COLORS = new HashMap<>();
-	private static final Map<Integer, Entry> WOOD_COLORS = new HashMap<>();
-	private static final Map<Integer, Integer> LEAVES_COLORS = new HashMap<>();
+	private static final Entry FALLBACK = new Entry(DEFAULT_COLOR, DEFAULT_COLOR, DEFAULT_COLOR);
+	private static final Map<Integer, Integer> STONE_COLORS = new ConcurrentHashMap<>();
+	private static final Map<Integer, Entry> WOOD_COLORS = new ConcurrentHashMap<>();
+	private static final Map<Integer, Integer> LEAVES_COLORS = new ConcurrentHashMap<>();
 
 	private MaterialColorTable() {}
 
@@ -35,8 +39,10 @@ public final class MaterialColorTable {
 	}
 
 	public static void putWoodLeaves(int index, int leavesColor) {
-		Entry entry = WOOD_COLORS.getOrDefault(index, fallback());
-		WOOD_COLORS.put(index, new Entry(entry.primaryColor(), entry.barkColor(), leavesColor));
+		WOOD_COLORS.compute(index, (key, entry) -> {
+			Entry base = entry == null ? FALLBACK : entry;
+			return new Entry(base.primaryColor(), base.barkColor(), leavesColor);
+		});
 	}
 
 	public static void putLeaves(int index, int color) {
@@ -48,22 +54,18 @@ public final class MaterialColorTable {
 	}
 
 	public static int woodColor(int index) {
-		return WOOD_COLORS.getOrDefault(index, fallback()).primaryColor();
+		return WOOD_COLORS.getOrDefault(index, FALLBACK).primaryColor();
 	}
 
 	public static int barkColor(int index) {
-		return WOOD_COLORS.getOrDefault(index, fallback()).barkColor();
+		return WOOD_COLORS.getOrDefault(index, FALLBACK).barkColor();
 	}
 
 	public static int woodLeavesColor(int index) {
-		return WOOD_COLORS.getOrDefault(index, fallback()).leavesColor();
+		return WOOD_COLORS.getOrDefault(index, FALLBACK).leavesColor();
 	}
 
 	public static int leavesColor(int index) {
 		return LEAVES_COLORS.getOrDefault(index, DEFAULT_COLOR);
-	}
-
-	private static Entry fallback() {
-		return new Entry(DEFAULT_COLOR, DEFAULT_COLOR, DEFAULT_COLOR);
 	}
 }

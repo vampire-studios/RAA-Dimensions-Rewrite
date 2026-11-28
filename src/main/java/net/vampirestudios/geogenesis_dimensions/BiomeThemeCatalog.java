@@ -657,6 +657,292 @@ public final class BiomeThemeCatalog {
 			.traits(-8, DENSE, SMOOTH)
 			.build();
 
+	// --- Deep Dark worlds (these two ids make a dimension a Deep Dark archetype) ---
+
+	private static final ThemeEntry SCULK_DEPTHS = entry(
+			"sculk_depths", "Sculk Depths",
+			palette("#0b1418", "#0e1a20", "#0b2c3a", "#1f4a4f", "#2a6168"),
+			0.30f, 0.90f,
+			kinds(SHADOW_CAVES, DRIPSTONE_CAVES, SHADOW_FOREST),
+			kinds(CRYSTAL_CAVES, ABYSSAL_SEA, FUNGAL_CAVES)
+	).shapes(24, CAVERNOUS, POCKETED, TUBULAR, CELLULAR, INTERIOR)
+			.shapes(10, SINKHOLE, DUAL_SURFACE)
+			.traits(14, DENSE, LABYRINTHINE, PERFORATED)
+			.traits(-10, SPARSE)
+			.build();
+
+	private static final ThemeEntry ECHOING_HOLLOWS = entry(
+			"echoing_hollows", "Echoing Hollows",
+			palette("#060b10", "#0a1218", "#081c26", "#163638", "#1e4a4c"),
+			0.26f, 0.92f,
+			kinds(SHADOW_CAVES, STONY_BARRENS, OBSIDIAN_FIELDS),
+			kinds(DRIPSTONE_CAVES, VOID_WASTES)
+	).shapes(22, TUBULAR, POCKETED, CAVERNOUS, CELLULAR)
+			.traits(14, LABYRINTHINE, ISOLATED, KARSTIC)
+			.traits(-8, SPARSE, SMOOTH)
+			.build();
+
+	// --- Moons and planetoid fields ---
+
+	private static final ThemeEntry PALE_MOON = entry(
+			"pale_moon", "Pale Moon",
+			palette("#05060b", "#15171d", "#2a3340", "#8a8f96", "#7c828a"),
+			0.30f, 0.88f,
+			kinds(LUNAR_REGOLITH, STONY_BARRENS),
+			kinds(ASH_BARRENS, OBSIDIAN_FIELDS)
+	).shapes(26, LUNAR, PLANETOIDS)
+			.shapes(8, VOID, FRAGMENTED)
+			.traits(12, CRATERED, SPARSE, ROLLING)
+			.traits(-8, DENSE, OCEANIC)
+			.build();
+
+	private static final ThemeEntry RUST_MOON = entry(
+			"rust_moon", "Rust Moon",
+			palette("#1a0d08", "#3a2117", "#4a2a20", "#9a5a3a", "#8a4e34"),
+			0.34f, 0.86f,
+			kinds(BADLANDS, LUNAR_REGOLITH, ROCK_DESERT),
+			kinds(ASH_BARRENS, SALT_FLATS)
+	).shapes(24, LUNAR)
+			.shapes(20, PLANETOIDS)
+			.traits(12, CRATERED, CANYONED, RIFTED)
+			.traits(-8, DENSE)
+			.build();
+
+	private static final ThemeEntry ASTEROID_DRIFT = entry(
+			"asteroid_drift", "Asteroid Drift",
+			palette("#03040a", "#0c0e18", "#1b2238", "#6c7090", "#8a7aa8"),
+			0.36f, 0.90f,
+			kinds(VOID_WASTES, LUNAR_REGOLITH, CRYSTAL_GARDEN),
+			kinds(OBSIDIAN_FIELDS, ASTRAL_MEADOW)
+	).shapes(26, PLANETOIDS)
+			.shapes(10, VOID, RINGWORLD)
+			.traits(12, SPARSE, ISOLATED, CRATERED)
+			.build();
+
+	// --- Ice, sea and seabed worlds ---
+
+	private static final ThemeEntry GLACIER_EXPANSE = entry(
+			"glacier_expanse", "Glacier Expanse",
+			palette("#a9c8e8", "#dde8f2", "#3b5e8c", "#8fa6a0", "#7d9a92"),
+			0.32f, 0.70f,
+			kinds(GLACIER, TUNDRA, ALPINE),
+			kinds(FROZEN_OCEAN, BOREAL_FOREST, ROCKY_COAST)
+	).shapes(26, GLACIAL)
+			.shapes(8, SURFACE, MIRROR)
+			.traits(12, CLIFFED, PLATEAUED, HIGHLAND)
+			.traits(-10, DUNED)
+			.build();
+
+	private static final ThemeEntry FROSTBOUND_FJORDS = entry(
+			"frostbound_fjords", "Frostbound Fjords",
+			palette("#8fb2d8", "#c6d6e6", "#2f4f7a", "#6f8f86", "#5c7e74"),
+			0.38f, 0.66f,
+			kinds(BOREAL_FOREST, GLACIER, ROCKY_COAST),
+			kinds(FROZEN_OCEAN, ALPINE_MEADOW, TUNDRA)
+	).shapes(24, GLACIAL)
+			.shapes(10, SURFACE)
+			.traits(12, ARCHIPELAGIC, CLIFFED, MOUNTAINOUS)
+			.build();
+
+	private static final ThemeEntry DROWNED_REALM = entry(
+			"drowned_realm", "Drowned Realm",
+			palette("#6fa8d6", "#8fb8d8", "#2c63b0", "#5fae7c", "#4f9c6a"),
+			0.34f, 0.70f,
+			kinds(TEMPERATE_OCEAN, KELP_SEA, REEF),
+			kinds(DEEP_OCEAN, BEACH, TROPICAL_OCEAN)
+	).shapes(26, SUBMERGED)
+			.traits(10, ARCHIPELAGIC, SMOOTH)
+			.build();
+
+	private static final ThemeEntry LIGHTLESS_SEA = entry(
+			"lightless_sea", "Lightless Sea",
+			palette("#1c2a3a", "#16222e", "#0c1c33", "#2f5a4f", "#285040"),
+			0.30f, 0.84f,
+			kinds(DEEP_OCEAN, ABYSSAL_SEA, KELP_SEA),
+			kinds(BRINE_SEA, REEF)
+	).shapes(22, SUBMERGED)
+			.traits(10, JAGGED, RIFTED)
+			.build();
+
+	private static final ThemeEntry DRIED_SEABED = entry(
+			"dried_seabed", "Dried Seabed",
+			palette("#d8c7a0", "#e5d6b4", "#4f7a8f", "#a8a070", "#9a9060"),
+			0.34f, 0.68f,
+			kinds(DRY_SEABED, SALT_FLATS, ROCK_DESERT),
+			kinds(BRINE_SEA, BADLANDS, STONY_BARRENS)
+	).shapes(26, DRAINED_OCEAN)
+			.shapes(6, SURFACE)
+			.traits(12, ERODED, CANYONED, BASINED)
+			.traits(-8, DENSE)
+			.build();
+
+	private static final ThemeEntry BLEACHED_REEFS = entry(
+			"bleached_reefs", "Bleached Reefs",
+			palette("#e6dcc8", "#efe6d4", "#5f8fa8", "#b8b08a", "#c8b88a"),
+			0.40f, 0.72f,
+			kinds(DRY_SEABED, BEACH, SALT_FLATS),
+			kinds(REEF, DUNE_COAST)
+	).shapes(22, DRAINED_OCEAN)
+			.traits(10, RIFTED, STRATIFIED)
+			.build();
+
+	// --- Dreamscapes: clouds and built worlds ---
+
+	private static final ThemeEntry CLOUDREACH = entry(
+			"cloudreach", "Cloudreach",
+			palette("#9fc6ff", "#e9f1ff", "#5b8fd6", "#8ed08a", "#7cc07a"),
+			0.30f, 0.62f,
+			kinds(ALPINE_MEADOW, MEADOW, ALPINE),
+			kinds(BLOSSOM_FOREST, LAKE, BOREAL_FOREST)
+	).shapes(26, CLOUD_SEA)
+			.traits(10, HIGHLAND, SMOOTH)
+			.build();
+
+	private static final ThemeEntry COTTON_ISLES = entry(
+			"cotton_isles", "Cotton Isles",
+			palette("#ffd6ec", "#fff0f8", "#9ab8ff", "#f3c6dc", "#ffd0e4"),
+			0.36f, 0.80f,
+			kinds(CLOUD_FIELDS, BLOSSOM_FOREST, MEADOW),
+			kinds(ASTRAL_MEADOW, LAKE)
+	).shapes(22, CLOUD_SEA, FLOATING_ISLANDS)
+			.traits(10, SMOOTH, ARCHIPELAGIC, BRIDGED)
+			.build();
+
+	private static final ThemeEntry ENDLESS_HALLS = entry(
+			"endless_halls", "Endless Halls",
+			palette("#d9cf8f", "#cfc48a", "#7d8f7a", "#b8b07a", "#a8a070"),
+			0.30f, 0.70f,
+			kinds(LIMINAL_HALLS),
+			kinds(POOLROOMS, LIGHTS_OUT, PARKING_LEVEL, PIPE_WORKS, ATRIUM_MALL, SERVER_VAULTS, LIMINAL_HOTEL)
+	).shapes(26, MEGASTRUCTURE)
+			.build();
+
+	private static final ThemeEntry DREAMING_ARCHIVE = entry(
+			"dreaming_archive", "Dreaming Archive",
+			palette("#2a2440", "#34294a", "#3a3a6a", "#6a5a8a", "#7a6a9a"),
+			0.25f, 0.88f,
+			kinds(ARCHIVE_STACKS, LIMINAL_HALLS),
+			kinds(LIGHTS_OUT, PIPE_WORKS, SERVER_VAULTS, LIMINAL_HOTEL)
+	).shapes(22, MEGASTRUCTURE)
+			.build();
+
+	private static final ThemeEntry TILED_SHALLOWS = entry(
+			"tiled_shallows", "Tiled Shallows",
+			palette("#cfeef2", "#d8f4f4", "#6fd6e8", "#bfe8e0", "#a8dcd4"),
+			0.25f, 0.75f,
+			kinds(POOLROOMS),
+			kinds(LIMINAL_HALLS, PARKING_LEVEL, ATRIUM_MALL)
+	).shapes(18, MEGASTRUCTURE)
+			.build();
+
+	private static final ThemeEntry FORGOTTEN_CONCOURSE = entry(
+			"forgotten_concourse", "Forgotten Concourse",
+			palette("#e8d4c4", "#e2dcd2", "#8ec4d8", "#9bc4a4", "#86b490"),
+			0.28f, 0.62f,
+			kinds(ATRIUM_MALL),
+			kinds(LIMINAL_HALLS, PARKING_LEVEL, POOLROOMS, ARCHIVE_STACKS, LIMINAL_HOTEL)
+	).shapes(20, MEGASTRUCTURE)
+			.build();
+
+	private static final ThemeEntry INFINITE_DATA_CORE = entry(
+			"infinite_data_core", "Infinite Data Core",
+			palette("#1a2432", "#22303c", "#2d6a7a", "#4a7870", "#3a6460"),
+			0.22f, 0.82f,
+			kinds(SERVER_VAULTS),
+			kinds(PIPE_WORKS, LIGHTS_OUT, ARCHIVE_STACKS, PARKING_LEVEL)
+	).shapes(20, MEGASTRUCTURE)
+			.build();
+
+	private static final ThemeEntry GRAND_HOTEL = entry(
+			"grand_hotel", "Grand Hotel",
+			palette("#5c2824", "#7a3b2e", "#b88a4a", "#a66448", "#8f4a3a"),
+			0.26f, 0.72f,
+			kinds(LIMINAL_HOTEL),
+			kinds(LIMINAL_HALLS, POOLROOMS, ATRIUM_MALL, ARCHIVE_STACKS, LIGHTS_OUT)
+	).shapes(24, MEGASTRUCTURE)
+			.build();
+
+	// --- Giant flora, sinkholes, rings and mirrors ---
+
+	private static final ThemeEntry TITAN_WOODS = entry(
+			"titan_woods", "Titan Woods",
+			palette("#86b8e8", "#bcd8c8", "#3f7a8a", "#4f9c4a", "#3f8a3a"),
+			0.32f, 0.66f,
+			kinds(TEMPERATE_FOREST, RAINFOREST, MEADOW),
+			kinds(SWAMP, LUSH_CAVES, LAKE)
+	).shapes(26, MEGAFLORA)
+			.traits(12, DENSE, ROLLING)
+			.build();
+
+	private static final ThemeEntry COLOSSAL_MYCELIA = entry(
+			"colossal_mycelia", "Colossal Mycelia",
+			palette("#8a6fa8", "#a890b8", "#4f4f7a", "#7a8660", "#a07aa8"),
+			0.34f, 0.84f,
+			kinds(FUNGAL_FOREST, FUNGAL_CAVES, SHADOW_FOREST),
+			kinds(BOG, LUMINOUS_FOREST)
+	).shapes(24, MEGAFLORA)
+			.shapes(6, SURFACE)
+			.traits(12, DENSE, SMOOTH)
+			.build();
+
+	private static final ThemeEntry CENOTE_JUNGLE = entry(
+			"cenote_jungle", "Cenote Jungle",
+			palette("#7fc0e8", "#b8dcc8", "#2f9aa8", "#3fae4e", "#2f9e40"),
+			0.34f, 0.70f,
+			kinds(RAINFOREST, LUSH_CAVES, TEMPERATE_FOREST),
+			kinds(LAKE, MANGROVE_FOREST, ROOT_CAVES)
+	).shapes(26, SINKHOLE)
+			.traits(12, KARSTIC, DENSE)
+			.build();
+
+	private static final ThemeEntry KARST_STEPPE = entry(
+			"karst_steppe", "Karst Steppe",
+			palette("#a8c8e0", "#d0d8c8", "#3f7a9a", "#a8a860", "#98985a"),
+			0.32f, 0.62f,
+			kinds(STEPPE, PRAIRIE, DRIPSTONE_CAVES),
+			kinds(LAKE, STONY_BARRENS, SAVANNA)
+	).shapes(24, SINKHOLE)
+			.traits(12, KARSTIC, PLATEAUED, ERODED)
+			.build();
+
+	private static final ThemeEntry HALO_MEADOWS = entry(
+			"halo_meadows", "Halo Meadows",
+			palette("#7fb7ff", "#cfe0f0", "#3f7ab8", "#6fbf6a", "#5fae5a"),
+			0.30f, 0.60f,
+			kinds(MEADOW, PLAINS, TEMPERATE_FOREST),
+			kinds(BLOSSOM_FOREST, HEATH, LAKE)
+	).shapes(26, RINGWORLD)
+			.traits(10, ROLLING, BRIDGED)
+			.build();
+
+	private static final ThemeEntry MIRRORLANDS = entry(
+			"mirrorlands", "Mirrorlands",
+			palette("#a3c4ff", "#c8d8f0", "#3f6fd0", "#7fb84a", "#6aa83f"),
+			0.30f, 0.55f,
+			kinds(TEMPERATE_FOREST, PLAINS, BOREAL_FOREST, SAVANNA),
+			kinds(SAND_DESERT, SWAMP, TEMPERATE_OCEAN, BEACH)
+	).shapes(26, MIRROR)
+			.build();
+
+	private static final ThemeEntry INVERTED_VALE = entry(
+			"inverted_vale", "Inverted Vale",
+			palette("#ffb38a", "#e8c0a8", "#c0603f", "#b05fc8", "#9a4fb8"),
+			0.36f, 0.95f,
+			kinds(TEMPERATE_FOREST, MEADOW, SHADOW_FOREST),
+			kinds(LUMINOUS_FOREST, TEMPERATE_OCEAN, BEACH)
+	).shapes(22, MIRROR)
+			.build();
+
+	private static final ThemeEntry[] DEEP_DARK_THEMES = {SCULK_DEPTHS, ECHOING_HOLLOWS};
+
+	/** Whether a theme makes its dimension a Deep Dark world (see {@link WorldArchetype#DEEP_DARK}). */
+	public static boolean isDeepDarkTheme(BiomeTheme theme) {
+		for (ThemeEntry entry : DEEP_DARK_THEMES) {
+			if (entry.theme().id().equals(theme.id())) return true;
+		}
+		return false;
+	}
+
 	private static final List<ThemeEntry> ENTRIES = List.of(
 			EMERALD_WILDWOOD, AMBER_GROVE, BLOSSOM_MIST, JADE_RAINFOREST, MOONLIT_ORCHARD,
 			FEYSPRING_VALE, RUNEBLOOM_FIELDS, AURORA_TAIGA, BLUEGLASS_TUNDRA, PHANTOM_TUNDRA,
@@ -669,7 +955,13 @@ public final class BiomeThemeCatalog {
 			CINDER_PEAKS, SULFUR_VENTS, SCARLET_RIFTS, AERIAL_GARDEN,
 			SHALE_AETHER, CRYSTAL_AETHER, DUSTFALL_SKY, CHORUS_VOID,
 			STARLESS_REACHES, OBSIDIAN_GARDEN, GOLDEN_CHORUS, ASTRAL_BADLANDS,
-			DREAMSPORE_WOODS, BLACK_GLASS_SHORES
+			DREAMSPORE_WOODS, BLACK_GLASS_SHORES,
+			SCULK_DEPTHS, ECHOING_HOLLOWS, PALE_MOON, RUST_MOON, ASTEROID_DRIFT,
+			GLACIER_EXPANSE, FROSTBOUND_FJORDS, DROWNED_REALM, LIGHTLESS_SEA,
+			DRIED_SEABED, BLEACHED_REEFS, CLOUDREACH, COTTON_ISLES,
+			ENDLESS_HALLS, DREAMING_ARCHIVE, TILED_SHALLOWS, FORGOTTEN_CONCOURSE, INFINITE_DATA_CORE,
+			GRAND_HOTEL, TITAN_WOODS, COLOSSAL_MYCELIA,
+			CENOTE_JUNGLE, KARST_STEPPE, HALO_MEADOWS, MIRRORLANDS, INVERTED_VALE
 	);
 
 	private static final Map<String, ThemeEntry> BY_ID;

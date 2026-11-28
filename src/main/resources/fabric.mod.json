@@ -3,9 +3,13 @@
 	"id": "geogenesis_dimensions",
 	"version": "${version}",
 	"name": "Geogenesis: Dimensions",
-	"description": "",
-	"authors": [],
-	"contact": {},
+	"description": "Procedurally generates unique, seed-driven dimensions with custom terrain topologies, biomes, materials, structures, civilizations, and portal networks.",
+	"authors": [
+		"Vampire Studios"
+	],
+	"contact": {
+		"sources": "https://github.com/vampire-studios/Randomly-Adding-Anything-Dimensions"
+	},
 	"license": "MIT",
 	"icon": "assets/geogenesis_dimensions/icon.png",
 	"environment": "*",
@@ -27,9 +31,9 @@
 		"geogenesis_dimensions.mixins.json"
 	],
 	"depends": {
-		"fabricloader": ">=0.18.0",
+		"fabricloader": ">=0.20.1",
 		"fabric-api": "*",
-		"minecraft": ">=26.3-alpha.4",
-		"runtime_registry_extender": "*"
+		"minecraft": ">=26.4-alpha.1 <26.5",
+		"runtime_registry_extender": ">=0.1-beta.12"
 	}
 }

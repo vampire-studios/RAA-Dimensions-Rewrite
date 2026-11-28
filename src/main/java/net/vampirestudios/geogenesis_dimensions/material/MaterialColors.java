@@ -2,6 +2,8 @@ package net.vampirestudios.geogenesis_dimensions.material;
 
 import java.util.Random;
 
+import static net.vampirestudios.geogenesis_dimensions.WorldgenMath.clamp;
+
 /**
  * Per-material color rolls, ported from RAA-Materials' {@code MaterialGenerator}
  * (stone/bark/wood/leaves pickers, {@code MaterialGenerator.java:661-748}) with the
@@ -46,10 +48,6 @@ public final class MaterialColors {
 		float tau = 6.2831855f;
 		hue %= tau;
 		return hue < 0.0f ? hue + tau : hue;
-	}
-
-	private static float clamp(float value, float min, float max) {
-		return Math.max(min, Math.min(max, value));
 	}
 
 	/** Stone: fairly desaturated, mid-to-low lightness, broad hue range. */

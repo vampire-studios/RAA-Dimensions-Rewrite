@@ -1,9 +1,9 @@
 package net.vampirestudios.geogenesis_dimensions.api;
 
-import net.minecraft.resources.RegistryOps;
+import net.minecraft.core.HolderGetter;
 
 public interface RegistryLoadTaskExtension {
     void geogenDimensions$setRegistryInfoLookup(
-            RegistryOps.RegistryInfoLookup registryInfoLookup
+            HolderGetter.Provider registryInfoLookup
     );
 }

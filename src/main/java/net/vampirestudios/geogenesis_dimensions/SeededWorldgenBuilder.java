@@ -2,25 +2,32 @@ package net.vampirestudios.geogenesis_dimensions;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.mojang.serialization.Dynamic;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.packs.PackType;
-import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.Level;
+import net.vampirestudios.geogenesis_dimensions.DimensionAtmosphere.BiomeVisual;
+import net.vampirestudios.geogenesis_dimensions.api.GeneratedDimensionCatalog;
+import net.vampirestudios.geogenesis_dimensions.api.GeneratedDimensionMetadata;
+import net.vampirestudios.geogenesis_dimensions.environment.DimensionEnvironment;
+import net.vampirestudios.geogenesis_dimensions.feature.BackroomsFixturesFeature;
+import net.vampirestudios.geogenesis_dimensions.structure.DimensionLootTables;
+import net.vampirestudios.geogenesis_dimensions.structure.LandmarkStructures;
+import net.vampirestudios.geogenesis_dimensions.structure.jigsaw.JigsawStructures;
 import net.vampirestudios.geogenesis_dimensions.material.MaterialAllocator;
 import net.vampirestudios.geogenesis_dimensions.material.MaterialAssignment;
+import net.vampirestudios.geogenesis_dimensions.material.OKLCh;
 import net.vampirestudios.packwright.api.RuntimeResourcePack;
 import net.vampirestudios.packwright.assets.lang.Lang;
+import net.vampirestudios.packwright.assets.timeline.Timeline;
+import net.vampirestudios.packwright.data.tags.Tag;
 import net.vampirestudios.packwright.data.worldgen.AttributeValue;
-import net.vampirestudios.packwright.data.worldgen.BedRule;
 import net.vampirestudios.packwright.data.worldgen.EnvironmentAttributes;
 import net.vampirestudios.packwright.data.worldgen.WorldgenBlockState;
 import net.vampirestudios.packwright.data.worldgen.biome.Biome;
 import net.vampirestudios.packwright.data.worldgen.dimension.Dimension;
-import net.vampirestudios.packwright.data.worldgen.dimension.DimensionType;
 import net.vampirestudios.packwright.data.worldgen.dimension.Parameter;
 import net.vampirestudios.packwright.data.worldgen.dimension.Parameters;
 import net.vampirestudios.packwright.data.worldgen.dimension.biomeSources.MultiNoise;
@@ -28,40 +35,36 @@ import net.vampirestudios.packwright.data.worldgen.dimension.biomeSources.MultiN
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
+import static net.vampirestudios.geogenesis_dimensions.DimensionAtmosphere.blendHex;
+import static net.vampirestudios.geogenesis_dimensions.DimensionAtmosphere.fogDistanceFor;
+import static net.vampirestudios.geogenesis_dimensions.DimensionAtmosphere.generateDimensionTypeJson;
+import static net.vampirestudios.geogenesis_dimensions.DimensionAtmosphere.hex;
+import static net.vampirestudios.geogenesis_dimensions.DimensionAtmosphere.registerDimensionTimeline;
+import static net.vampirestudios.geogenesis_dimensions.DimensionAtmosphere.signed;
+import static net.vampirestudios.geogenesis_dimensions.DimensionAtmosphere.visualFor;
+import static net.vampirestudios.geogenesis_dimensions.DimensionAtmosphere.waterFogDistanceFor;
 import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.MOD_ID;
 import static net.vampirestudios.geogenesis_dimensions.GeogenesisDimensions.modId;
+import static net.vampirestudios.geogenesis_dimensions.SeedMixer.channelRandom;
+import static net.vampirestudios.geogenesis_dimensions.WorldgenMath.randomBetween;
 import static net.vampirestudios.packwright.util.ResourceHelpers.vanillaId;
 
 /**
- * Builds one deterministic runtime-generated dimension from an explicit terrain
- * shape, independent terrain traits, and a compatible biome theme.
- *
- * <p>Randomness is divided into named deterministic channels. Adding an extra
- * visual roll or biome no longer silently changes materials, terrain topology,
- * structures, and dimension-type behavior.</p>
+ * Builds one deterministic runtime-generated dimension with:
+ * <ul>
+ *     <li>Ecologically structured, deduplicated biome rosters matched to the dimension's
+ *     {@link TerrainSelection} and {@link BiomeTheme} (including dedicated ocean, coast,
+ *     river, alpine peak, subterranean cave, and multi-deck niches).</li>
+ *     <li>Terrain-synced {@link MultiNoise} climate partitioning inside {@code [-1.0, 1.0]}
+ *     so every generated biome actually appears in its intended geological niche.</li>
+ *     <li>Rich, globally-ordered Minecraft 26.4 biome features, custom dimension tree
+ *     guilds, custom material landmarks, full ecological mob spawns, perceptual OKLCh
+ *     color harmony, and bespoke per-dimension sky/day-night {@link Timeline}s.</li>
+ * </ul>
  */
 public final class SeededWorldgenBuilder {
 
 	private static final int MAX_NAME_REROLLS = 128;
-
-	private static final Set<String> CUSTOM_TREE_REPLACED_VANILLA_FEATURES = Set.of(
-			"minecraft:acacia",
-			"minecraft:acacia_checked",
-			"minecraft:dark_forest_vegetation",
-			"minecraft:jungle_bush",
-			"minecraft:pine_on_snow",
-			"minecraft:spruce_on_snow",
-			"minecraft:trees_flower_forest",
-			"minecraft:trees_jungle",
-			"minecraft:trees_meadow",
-			"minecraft:trees_plains",
-			"minecraft:trees_savanna",
-			"minecraft:trees_snowy",
-			"minecraft:trees_sparse_jungle",
-			"minecraft:trees_swamp",
-			"minecraft:trees_taiga",
-			"minecraft:trees_windswept_savanna"
-	);
 
 	private static final String[] NAME_QUALIFIERS = {
 			"Upper", "Lower", "Inner", "Outer", "Hidden", "Old", "New", "Far",
@@ -105,9 +108,13 @@ public final class SeededWorldgenBuilder {
 		return buildForSeed(dataPack, assetPack, seed, null, civilizationHistory, pendingDimensions, clientLangEntries);
 	}
 
-	/**
-	 * Builds a dimension using a caller-supplied terrain selection.
-	 */
+	public record GeneratedDimension(
+			ResourceKey<Level> key,
+			String displayName,
+			WorldArchetype archetype,
+			GeneratedDimensionMetadata metadata
+	) {}
+
 	public static ResourceKey<Level> buildForSeed(
 			RuntimeResourcePack dataPack,
 			RuntimeResourcePack assetPack,
@@ -117,6 +124,32 @@ public final class SeededWorldgenBuilder {
 			Map<Identifier, JsonElement> pendingDimensions,
 			Lang clientLangEntries
 	) {
+		return buildDimensionForSeed(dataPack, assetPack, seed, requestedTerrain, civilizationHistory, pendingDimensions, clientLangEntries, 0, 1).key();
+	}
+
+	public static GeneratedDimension buildDimensionForSeed(
+			RuntimeResourcePack dataPack,
+			RuntimeResourcePack assetPack,
+			long seed,
+			TerrainSelection requestedTerrain,
+			CivilizationSystem.History civilizationHistory,
+			Map<Identifier, JsonElement> pendingDimensions,
+			Lang clientLangEntries
+	) {
+		return buildDimensionForSeed(dataPack, assetPack, seed, requestedTerrain, civilizationHistory, pendingDimensions, clientLangEntries, 0, 1);
+	}
+
+	public static GeneratedDimension buildDimensionForSeed(
+			RuntimeResourcePack dataPack,
+			RuntimeResourcePack assetPack,
+			long seed,
+			TerrainSelection requestedTerrain,
+			CivilizationSystem.History civilizationHistory,
+			Map<Identifier, JsonElement> pendingDimensions,
+			Lang clientLangEntries,
+			int portalIndex,
+			int totalDimensions
+	) {
 		Objects.requireNonNull(dataPack, "dataPack");
 		Objects.requireNonNull(assetPack, "assetPack");
 		Objects.requireNonNull(pendingDimensions, "pendingDimensions");
@@ -125,51 +158,73 @@ public final class SeededWorldgenBuilder {
 		GeogenesisDimensionsConfig config = GeogenesisDimensionsConfig.active();
 		TerrainSelection terrain = requestedTerrain != null
 				? requestedTerrain
-				: TerrainSelector.select(randomFor(seed, "terrain"));
+				: TerrainSelector.select(channelRandom(seed, "terrain"));
 		BiomeTheme biomeTheme = BiomeThemeCatalog.themeFor(
 				terrain.shape(),
 				terrain.traits(),
-				randomFor(seed, "theme")
+				channelRandom(seed, "theme")
 		);
 		ThemeEnvironment environment = ThemeEnvironment.from(biomeTheme);
 
 		MaterialAssignment materials = MaterialAllocator.allocate(
 				assetPack,
 				dataPack,
-				randomFor(seed, "materials"),
+				channelRandom(seed, "materials"),
 				clientLangEntries
 		);
 
 		String featureSuffix = "dimension_" + stableToken(seed);
-		Identifier[] treeFeatureIds = DimensionFeatures.registerTrees(dataPack, featureSuffix, materials);
+		DimensionFeatures.DimensionFeatureSuite featureSuite = DimensionFeatures.registerSuite(
+				dataPack,
+				featureSuffix,
+				terrain.shape(),
+				materials
+		);
+		DimensionOres.MineralProfile mineralProfile = DimensionOres.registerProfile(
+				dataPack,
+				featureSuffix,
+				terrain.shape(),
+				favouredMinerals(terrain, environment),
+				channelRandom(seed, "ores")
+		);
+		Identifier[] oreFeatureIds = mineralProfile.placedFeatureIds();
+
 		GeogenesisDimensionsConfig.TreeSettings treeSettings = config.treeSettings();
 		GeogenesisDimensionsConfig.StructureSettings structureSettings = config.structureSettings();
 		GeogenesisDimensionsConfig.VisualSettings visualSettings = config.visualSettings();
 
-		Random biomeSelectionRandom = randomFor(seed, "biome_selection");
-		Random biomeNameRandom = randomFor(seed, "biome_names");
-		int biomeCount = randomBetween(
+		Random biomeSelectionRandom = channelRandom(seed, "biome_selection");
+		Random biomeNameRandom = channelRandom(seed, "biome_names");
+		int targetBiomeCount = randomBetween(
 				biomeSelectionRandom,
 				config.biomeCountMin(),
 				config.biomeCountMax()
 		);
 
-		List<GeneratedBiome> generatedBiomes = new ArrayList<>();
+		List<BiomeSlot> roster = planBiomeRoster(targetBiomeCount, terrain, biomeTheme, environment, biomeSelectionRandom);
+
+		List<GeneratedBiome> generatedBiomes = new ArrayList<>(roster.size());
 		Map<Identifier, String> biomeIdToName = new LinkedHashMap<>();
 		Map<Identifier, BiomeKind> biomeIdToKind = new LinkedHashMap<>();
+		SurfaceRuleGenerator.MegastructureLayout megaLayout = terrain.shape() == TerrainShape.MEGASTRUCTURE
+				? SurfaceRuleGenerator.MegastructureLayout.forDimension(seed, biomeTheme)
+				: SurfaceRuleGenerator.MegastructureLayout.STANDARD;
+		List<BackroomsFixturesFeature.ZoneEntry> builtZones = new ArrayList<>();
 
-		for (int index = 0; index < biomeCount; index++) {
-			BiomeKind kind = biomeTheme.pickBiome(biomeSelectionRandom, index);
+		for (int index = 0; index < roster.size(); index++) {
+			BiomeSlot slot = roster.get(index);
 			GeneratedBiome biome = createBiome(
 					dataPack,
 					seed,
 					index,
-					kind,
+					slot,
 					terrain,
 					biomeTheme,
+					builtZones,
 					biomeNameRandom,
 					biomeIdToName,
-					treeFeatureIds,
+					featureSuite,
+					oreFeatureIds,
 					treeSettings,
 					visualSettings
 			);
@@ -177,26 +232,8 @@ public final class SeededWorldgenBuilder {
 			biomeIdToName.put(biome.id(), biome.name());
 			biomeIdToKind.put(biome.id(), biome.kind());
 		}
-
-		if (requiresOpenSurfaceBiome(terrain.shape())
-				&& generatedBiomes.stream().noneMatch(biome -> !isUndergroundBiome(biome.kind()))) {
-			BiomeKind kind = fallbackSurfaceBiome(terrain, environment);
-			GeneratedBiome biome = createBiome(
-					dataPack,
-					seed,
-					generatedBiomes.size(),
-					kind,
-					terrain,
-					biomeTheme,
-					biomeNameRandom,
-					biomeIdToName,
-					treeFeatureIds,
-					treeSettings,
-					visualSettings
-			);
-			generatedBiomes.add(biome);
-			biomeIdToName.put(biome.id(), biome.name());
-			biomeIdToKind.put(biome.id(), biome.kind());
+		if (!builtZones.isEmpty()) {
+			registerBuiltZoneFixtures(dataPack, seed, builtZones, megaLayout);
 		}
 
 		float averageTemperature = (float) generatedBiomes.stream()
@@ -205,22 +242,32 @@ public final class SeededWorldgenBuilder {
 				.orElse(0.7);
 
 		NamedId dimensionName = uniqueDimensionName(
-				randomFor(seed, "dimension_name"),
+				channelRandom(seed, "dimension_name"),
 				terrain,
 				biomeTheme,
 				averageTemperature,
+				civilizationHistory,
 				pendingDimensions
 		);
 		String dimensionPath = dimensionName.id().getPath();
 		Identifier dimensionId = dimensionName.id();
 		Identifier dimensionTypeId = modId(dimensionPath + "_type");
 
-		dataPack.addDimensionType(
-				dimensionTypeId,
-				generateDimensionTypeJson(terrain, biomeTheme, environment, averageTemperature, seed)
+		Identifier customTimelineId = registerDimensionTimeline(
+				dataPack,
+				dimensionPath,
+				terrain,
+				biomeTheme,
+				environment,
+				channelRandom(seed, "timeline")
 		);
 
-		WorldgenBlockState defaultFluid = defaultFluidFor();
+		dataPack.addDimensionType(
+				dimensionTypeId,
+				generateDimensionTypeJson(terrain, biomeTheme, environment, averageTemperature, customTimelineId, seed)
+		);
+
+		WorldgenBlockState defaultFluid = defaultFluidFor(terrain, environment);
 
 		Identifier noiseSettingsRef = SurfaceRuleGenerator.registerNoiseSettings(
 				dataPack,
@@ -231,7 +278,11 @@ public final class SeededWorldgenBuilder {
 				biomeIdToKind,
 				materials,
 				defaultFluid,
-				randomFor(seed, "noise_settings")
+				megaLayout,
+				terrain.shape() == TerrainShape.MEGASTRUCTURE
+						? climateBoxesOf(generatedBiomes, BiomeKind.PARKING_LEVEL)
+						: List.of(),
+				channelRandom(seed, "noise_settings")
 		);
 
 		pendingDimensions.put(
@@ -240,25 +291,123 @@ public final class SeededWorldgenBuilder {
 		);
 
 		if (structureSettings.themedRuinsEnabled()) {
-			// Transitional adapter until StructureGenerator is migrated to TerrainSelection.
 			StructureGenerator.addStructureForDimension(
 					dataPack,
-					legacyProfileFor(terrain, environment),
+					terrain,
+					environment,
 					biomeTheme,
 					dimensionPath,
 					biomeIdToName.keySet(),
-					randomFor(seed, "themed_structures"),
+					channelRandom(seed, "themed_structures"),
 					civilizationHistory
 			);
 		}
 
+		WorldArchetype archetype = WorldArchetype.classify(terrain.shape(), terrain.traits(), biomeTheme);
+		DimensionEnvironment.Effects envEffects = environmentEffectsFor(
+				terrain, biomeTheme, environment, civilizationHistory, config.environmentSettings(),
+				channelRandom(seed, "environment_effects")
+		);
+
+		// Emit per-dimension biome tag for companion mods (e.g. RAA-Materials per-dimension ores)
+		Identifier dimBiomeTag = GeneratedDimensionCatalog.dimensionBiomeTag(dimensionPath);
+		Tag biomeTagEntries = Tag.tag();
+		biomeIdToName.keySet().forEach(biomeTagEntries::add);
+		dataPack.addTag(modId("worldgen/biome/" + dimBiomeTag.getPath()), biomeTagEntries);
+
+		// Per-dimension custom loot tables: lore books, explorer maps, hazard survival caches, relay keys
+		String mineralSignature = mineralProfile.veinModifier() != DimensionOres.VeinModifier.STANDARD
+				? mineralProfile.veinModifier().displayName()
+				: null;
+		DimensionLootTables.TableSet lootTables = DimensionLootTables.registerForDimension(
+				dataPack,
+				dimensionPath,
+				dimensionName.name(),
+				archetype,
+				terrain,
+				envEffects,
+				civilizationHistory,
+				portalIndex,
+				totalDimensions,
+				mineralSignature
+		);
+
+		List<Identifier> caveBiomeIds = biomeIdToKind.entrySet().stream()
+				.filter(entry -> entry.getValue().category() == BiomeKind.Category.CAVE)
+				.map(Map.Entry::getKey)
+				.toList();
+		List<Identifier> oceanBiomeIds = biomeIdToKind.entrySet().stream()
+				.filter(entry -> entry.getValue().category() == BiomeKind.Category.OCEAN)
+				.map(Map.Entry::getKey)
+				.toList();
+
 		if (structureSettings.materialCairnsEnabled()) {
-			MaterialCairnStructure.registerForDimension(
+			LandmarkStructures.registerForDimension(
 					dataPack,
 					dimensionPath,
 					biomeIdToName.keySet(),
-					randomFor(seed, "material_cairns"),
-					materials
+					channelRandom(seed, "material_cairns"),
+					materials,
+					lootTables
+			);
+
+			LandmarkStructures.registerForTopology(
+					dataPack,
+					dimensionPath,
+					biomeIdToName.keySet(),
+					caveBiomeIds,
+					terrain,
+					channelRandom(seed, "topology_structures"),
+					materials,
+					lootTables,
+					megaLayout
+			);
+
+			LandmarkStructures.registerForBiomeNiches(
+					dataPack,
+					dimensionPath,
+					biomeIdToKind,
+					terrain,
+					civilizationHistory,
+					channelRandom(seed, "niche_structures"),
+					materials,
+					lootTables
+			);
+
+			if (totalDimensions > 1 || (civilizationHistory != null && civilizationHistory.hasCivilizationInfluence())) {
+				LandmarkStructures.registerPortalRelay(
+						dataPack,
+						dimensionPath,
+						biomeIdToName.keySet(),
+						channelRandom(seed, "portal_relay"),
+						materials,
+						lootTables
+				);
+			}
+
+			registerCivilizationStructures(
+					dataPack,
+					seed,
+					dimensionPath,
+					biomeIdToName.keySet(),
+					civilizationHistory,
+					materials,
+					lootTables
+			);
+		}
+
+		if (structureSettings.jigsawStructuresEnabled()) {
+			JigsawStructures.registerForDimension(
+					dataPack,
+					dimensionPath,
+					biomeIdToName.keySet(),
+					oceanBiomeIds,
+					channelRandom(seed, "jigsaw_structures"),
+					materials,
+					lootTables,
+					terrain,
+					civilizationHistory,
+					megaLayout
 			);
 		}
 
@@ -274,45 +423,905 @@ public final class SeededWorldgenBuilder {
 
 		ResourceKey<Level> dimensionKey = ResourceKey.create(Registries.DIMENSION, dimensionId);
 		MaterialAllocator.record(dimensionKey, materials);
-		return dimensionKey;
+		DimensionEnvironment.register(dimensionKey, envEffects);
+
+		List<Identifier> stoneBlockIds = new ArrayList<>();
+		for (int idx : materials.stoneIndices()) stoneBlockIds.add(MaterialAllocator.stoneBlockId(idx));
+		List<Identifier> woodLogIds = new ArrayList<>();
+		for (int idx : materials.woodIndices()) woodLogIds.add(MaterialAllocator.logBlockId(idx));
+
+		GeneratedDimensionMetadata metadata = new GeneratedDimensionMetadata(
+				dimensionKey,
+				dimensionPath,
+				dimensionName.name(),
+				portalIndex,
+				dimBiomeTag,
+				List.copyOf(biomeIdToName.keySet()),
+				archetype,
+				terrain.shape(),
+				terrain.traits(),
+				envEffects,
+				civilizationHistory,
+				MaterialAllocator.stoneBlockId(materials.primaryStone()),
+				MaterialAllocator.stoneBlockId(materials.deepStone()),
+				stoneBlockIds,
+				woodLogIds
+		);
+		return new GeneratedDimension(dimensionKey, dimensionName.name(), archetype, metadata);
 	}
+
+	/**
+	 * Gravity, atmosphere hazards, and lucid resonance for a dimension. Moons and planetoid fields
+	 * always have low gravity; dense/tectonic worlds occasionally have high gravity; corrupted
+	 * worlds carry miasma; lucid worlds grant subtle lucid resonance.
+	 */
+	private static DimensionEnvironment.Effects environmentEffectsFor(
+			TerrainSelection terrain,
+			BiomeTheme theme,
+			ThemeEnvironment environment,
+			CivilizationSystem.History history,
+			GeogenesisDimensionsConfig.EnvironmentSettings settings,
+			Random random
+	) {
+		double gravity = switch (terrain.shape()) {
+			case LUNAR -> 0.30 + random.nextDouble() * 0.15;
+			case PLANETOIDS -> 0.45 + random.nextDouble() * 0.15;
+			default -> {
+				boolean heavyCandidate = terrain.has(TerrainTrait.DENSE)
+						|| terrain.shape() == TerrainShape.COLUMNAR
+						|| (history != null && history.isTectonic());
+				yield (heavyCandidate && random.nextFloat() < 0.20f)
+						? 1.32 + random.nextDouble() * 0.20
+						: 1.0;
+			}
+		};
+
+		DimensionEnvironment.Hazard hazard = DimensionEnvironment.Hazard.NONE;
+		float roll = random.nextFloat();
+		if (settings.hazardsEnabled() && roll < settings.hazardChance()) {
+			boolean wetland = theme.allBiomes().stream().anyMatch(kind -> kind.category() == BiomeKind.Category.WETLAND);
+			boolean fungal = theme.allBiomes().stream().anyMatch(kind ->
+					kind == BiomeKind.FUNGAL_FOREST || kind == BiomeKind.FUNGAL_CAVES)
+					|| theme.id().contains("spore") || theme.id().contains("fung");
+			boolean sulfurous = theme.id().contains("sulfur") || theme.id().contains("brimstone");
+			boolean dead = history != null && history.isDead();
+			boolean corrupted = history != null && history.isCorrupted();
+			boolean thinAirWorld = terrain.shape() == TerrainShape.LUNAR
+					|| terrain.shape() == TerrainShape.PLANETOIDS
+					|| terrain.shape() == TerrainShape.VOID;
+			boolean deepWaterWorld = terrain.shape() == TerrainShape.SUBMERGED || environment.abyssal();
+
+			if (corrupted) {
+				hazard = DimensionEnvironment.Hazard.MIASMA;
+			} else if (deepWaterWorld) {
+				hazard = DimensionEnvironment.Hazard.PRESSURE;
+			} else if (thinAirWorld) {
+				hazard = DimensionEnvironment.Hazard.THIN_AIR;
+			} else if (environment.infernal() || environment.hot()) {
+				hazard = DimensionEnvironment.Hazard.SCORCHING;
+			} else if (environment.frozen() || terrain.shape() == TerrainShape.GLACIAL) {
+				hazard = DimensionEnvironment.Hazard.FREEZING;
+			} else if (fungal) {
+				hazard = DimensionEnvironment.Hazard.SPORE_BLIGHT;
+			} else if (wetland || sulfurous || dead) {
+				hazard = DimensionEnvironment.Hazard.TOXIC;
+			}
+		}
+
+		DimensionEnvironment.Boon boon = DimensionEnvironment.Boon.NONE;
+		float boonRoll = random.nextFloat();
+		if (settings.boonsEnabled()) {
+			if (history != null && history.isLucid()) {
+				boon = DimensionEnvironment.Boon.LUCID;
+			} else if (hazard == DimensionEnvironment.Hazard.NONE && boonRoll < settings.boonChance()) {
+				boolean crystalline = environment.luminous()
+						|| terrain.shape() == TerrainShape.MIRROR
+						|| theme.allBiomes().stream().anyMatch(kind ->
+								kind == BiomeKind.CRYSTAL_GARDEN
+										|| kind == BiomeKind.CRYSTAL_CAVES
+										|| kind == BiomeKind.GEODE_GARDEN);
+				boolean skyWorld = isSkyborne(terrain.shape()) || terrain.shape() == TerrainShape.CLOUD_SEA;
+				boolean lushWorld = terrain.shape() == TerrainShape.MEGAFLORA
+						|| (history != null && history.isLush())
+						|| theme.allBiomes().stream().anyMatch(kind ->
+								kind == BiomeKind.BLOSSOM_FOREST
+										|| kind == BiomeKind.RAINFOREST
+										|| kind == BiomeKind.LUSH_CAVES);
+				boolean waterWorld = terrain.shape() == TerrainShape.SUBMERGED || environment.aquatic();
+
+				if (waterWorld) {
+					boon = DimensionEnvironment.Boon.TIDAL_GRACE;
+				} else if (skyWorld) {
+					boon = DimensionEnvironment.Boon.AETHERIAL;
+				} else if (crystalline) {
+					boon = DimensionEnvironment.Boon.CRYSTAL_CLARITY;
+				} else if (lushWorld) {
+					boon = DimensionEnvironment.Boon.VITALITY;
+				} else {
+					boon = DimensionEnvironment.Boon.LUCID;
+				}
+			}
+		}
+
+		boolean gravityAllowed = (gravity < 1.0 && settings.lowGravityEnabled())
+				|| (gravity > 1.0 && settings.highGravityEnabled());
+		return new DimensionEnvironment.Effects(gravityAllowed ? gravity : 1.0, hazard, boon);
+	}
+
+	// ---------------------------------------------------------------------
+	// Ecological Biome Roster Planner (deduplicated, terrain-aware niches)
+	// ---------------------------------------------------------------------
+
+	private static List<BiomeSlot> planBiomeRoster(
+			int targetCount,
+			TerrainSelection terrain,
+			BiomeTheme theme,
+			ThemeEnvironment env,
+			Random random
+	) {
+		int count = Math.max(1, targetCount);
+		TerrainShape shape = terrain.shape();
+		List<BiomeSlot> slots = new ArrayList<>(count);
+		Set<BiomeKind> used = EnumSet.noneOf(BiomeKind.class);
+
+		List<BiomeKind> corePool = new ArrayList<>(theme.coreBiomes());
+		List<BiomeKind> accentPool = new ArrayList<>(theme.accentBiomes());
+		Collections.shuffle(corePool, random);
+		Collections.shuffle(accentPool, random);
+
+		boolean hasFluid = SurfaceRuleGenerator.holdsFluid(shape) && !env.voidLike();
+		boolean multiDeck = (shape == TerrainShape.LAYERED || shape == TerrainShape.ISOLATED_LAYERS);
+		boolean dualDeck = (shape == TerrainShape.DUAL_SURFACE);
+
+		// 1. Always guarantee primary open-surface core biome(s) first
+		for (BiomeKind k : corePool) {
+			if (slots.size() >= count) break;
+			if (!isUndergroundBiome(k) || !requiresOpenSurfaceBiome(shape)) {
+				BiomeRole role = roleForKind(k, shape, true);
+				slots.add(new BiomeSlot(k, role, assignBand(slots.size(), multiDeck, dualDeck)));
+				used.add(k);
+				if (slots.size() >= Math.max(1, count - 3)) break;
+			}
+		}
+
+		// 2. Ensure terrain-matched niches when room allows (count >= 4)
+		if (count >= 4 && hasOverworldWaters(shape) && hasFluid) {
+			// Ocean niche if oceanic/archipelagic/continental
+			boolean hasOcean = slots.stream().anyMatch(s -> s.role == BiomeRole.OCEAN);
+			if (!hasOcean && (terrain.has(TerrainTrait.OCEANIC) || terrain.has(TerrainTrait.ARCHIPELAGIC)
+					|| (terrain.has(TerrainTrait.CONTINENTAL) && random.nextFloat() < 0.72f))) {
+				BiomeKind ocean = pickThemedOcean(theme, env, random);
+				if (slots.size() < count) {
+					slots.add(new BiomeSlot(ocean, BiomeRole.OCEAN, VerticalBand.SURFACE));
+					used.add(ocean);
+				}
+			}
+			// Coast / beach niche when an ocean is present
+			boolean nowHasOcean = slots.stream().anyMatch(s -> s.role == BiomeRole.OCEAN);
+			boolean hasCoast = slots.stream().anyMatch(s -> s.role == BiomeRole.COAST);
+			if (nowHasOcean && !hasCoast && slots.size() < count && random.nextFloat() < 0.75f) {
+				BiomeKind coast = pickThemedCoast(theme, env, terrain, random);
+				slots.add(new BiomeSlot(coast, BiomeRole.COAST, VerticalBand.SURFACE));
+				used.add(coast);
+			}
+			// River valley niche for continental/rolling/basined worlds
+			boolean hasRiver = slots.stream().anyMatch(s -> s.role == BiomeRole.RIVER);
+			if (!hasRiver && slots.size() < count && !env.infernal() && !terrain.has(TerrainTrait.OCEANIC)
+					&& random.nextFloat() < 0.55f) {
+				BiomeKind river = env.infernal() ? BiomeKind.LAVA_DELTAS : BiomeKind.RIVER;
+				slots.add(new BiomeSlot(river, BiomeRole.RIVER, VerticalBand.SURFACE));
+				used.add(river);
+			}
+		}
+
+		// 3. Highland / Peak niche for dramatic vertical relief
+		if (count >= 4 && (terrain.has(TerrainTrait.MOUNTAINOUS) || terrain.has(TerrainTrait.HIGHLAND)
+				|| terrain.has(TerrainTrait.SPIRED) || terrain.has(TerrainTrait.CLIFFED))) {
+			boolean hasPeak = slots.stream().anyMatch(s -> s.role == BiomeRole.PEAK);
+			if (!hasPeak && slots.size() < count) {
+				BiomeKind peak = pickThemedPeak(theme, env, random);
+				slots.add(new BiomeSlot(peak, BiomeRole.PEAK, VerticalBand.SURFACE));
+				used.add(peak);
+			}
+		}
+
+		// 4. Dedicated subterranean cave biome(s) for worlds with real underground volume!
+		if (count >= 4 && (shape == TerrainShape.SURFACE || shape == TerrainShape.DUAL_SURFACE || shape == TerrainShape.LAYERED
+				|| hasDeepUnderground(shape))) {
+			boolean hasCave = slots.stream().anyMatch(s -> s.role == BiomeRole.CAVE);
+			if (!hasCave && slots.size() < count) {
+				BiomeKind cave = pickThemedCave(theme, env, random);
+				slots.add(new BiomeSlot(cave, BiomeRole.CAVE, VerticalBand.UNDERGROUND));
+				used.add(cave);
+			}
+			if (count >= 8 && slots.size() < count && random.nextFloat() < 0.65f) {
+				BiomeKind secondCave = pickThemedCave(theme, env, random);
+				if (secondCave != slots.get(slots.size() - 1).kind) {
+					slots.add(new BiomeSlot(secondCave, BiomeRole.CAVE, VerticalBand.UNDERGROUND));
+					used.add(secondCave);
+				}
+			}
+		}
+
+		// 5. Fill remaining slots with unused core & accent biomes first (no duplicate spam!)
+		for (BiomeKind k : accentPool) {
+			if (slots.size() >= count) break;
+			if (!used.contains(k)) {
+				BiomeRole role = roleForKind(k, shape, false);
+				slots.add(new BiomeSlot(k, role, assignBand(slots.size(), multiDeck, dualDeck)));
+				used.add(k);
+			}
+		}
+		for (BiomeKind k : corePool) {
+			if (slots.size() >= count) break;
+			if (!used.contains(k)) {
+				BiomeRole role = roleForKind(k, shape, true);
+				slots.add(new BiomeSlot(k, role, assignBand(slots.size(), multiDeck, dualDeck)));
+				used.add(k);
+			}
+		}
+
+		// 6. If targetCount exceeds unique biomes in the theme, add ecological variants
+		while (slots.size() < count) {
+			BiomeKind k = theme.pickBiome(random, slots.size());
+			BiomeRole role = roleForKind(k, shape, false);
+			slots.add(new BiomeSlot(k, role, assignBand(slots.size(), multiDeck, dualDeck)));
+		}
+
+		// Safety guarantee: open-surface dimensions always have at least one non-cave biome
+		if (requiresOpenSurfaceBiome(shape) && slots.stream().noneMatch(s -> s.role != BiomeRole.CAVE)) {
+			BiomeKind fallback = fallbackSurfaceBiome(terrain, env);
+			slots.set(0, new BiomeSlot(fallback, BiomeRole.CORE_LAND, VerticalBand.SURFACE));
+		}
+
+		return slots;
+	}
+
+	private static VerticalBand assignBand(int slotIndex, boolean multiDeck, boolean dualDeck) {
+		if (multiDeck) {
+			return switch (slotIndex % 3) {
+				case 0 -> VerticalBand.MIDDLE_DECK;
+				case 1 -> VerticalBand.UPPER_DECK;
+				default -> VerticalBand.LOWER_DECK;
+			};
+		}
+		if (dualDeck) {
+			return (slotIndex % 2 == 0) ? VerticalBand.LOWER_DECK : VerticalBand.UPPER_DECK;
+		}
+		return VerticalBand.SURFACE;
+	}
+
+	private static BiomeRole roleForKind(BiomeKind kind, TerrainShape shape, boolean isCore) {
+		if (kind.category() == BiomeKind.Category.CAVE) {
+			return isEnclosed(shape) ? BiomeRole.CORE_LAND : BiomeRole.CAVE;
+		}
+		if (kind.category() == BiomeKind.Category.OCEAN) return BiomeRole.OCEAN;
+		if (kind.category() == BiomeKind.Category.COAST) return BiomeRole.COAST;
+		if (kind.category() == BiomeKind.Category.FRESHWATER) return BiomeRole.RIVER;
+		if (kind == BiomeKind.ALPINE || kind == BiomeKind.VOLCANIC_HIGHLANDS || kind == BiomeKind.STONY_BARRENS) {
+			return isCore ? BiomeRole.CORE_LAND : BiomeRole.PEAK;
+		}
+		return isCore ? BiomeRole.CORE_LAND : BiomeRole.ACCENT_LAND;
+	}
+
+	private static BiomeKind pickThemedOcean(BiomeTheme theme, ThemeEnvironment env, Random random) {
+		for (BiomeKind k : theme.allBiomes()) {
+			if (k.category() == BiomeKind.Category.OCEAN) return k;
+		}
+		if (env.frozen()) return BiomeKind.FROZEN_OCEAN;
+		if (env.infernal()) return BiomeKind.BRINE_SEA;
+		if (env.abyssal() || env.voidLike()) return BiomeKind.ABYSSAL_SEA;
+		if (env.hot()) return random.nextBoolean() ? BiomeKind.TROPICAL_OCEAN : BiomeKind.REEF;
+		return random.nextBoolean() ? BiomeKind.TEMPERATE_OCEAN : BiomeKind.KELP_SEA;
+	}
+
+	private static BiomeKind pickThemedCoast(BiomeTheme theme, ThemeEnvironment env, TerrainSelection terrain, Random random) {
+		for (BiomeKind k : theme.allBiomes()) {
+			if (k.category() == BiomeKind.Category.COAST) return k;
+		}
+		if (terrain.has(TerrainTrait.CLIFFED) || env.frozen() || env.infernal()) return BiomeKind.ROCKY_COAST;
+		if (terrain.has(TerrainTrait.DUNED) || env.hot()) return BiomeKind.DUNE_COAST;
+		return random.nextFloat() < 0.65f ? BiomeKind.BEACH : BiomeKind.ROCKY_COAST;
+	}
+
+	private static BiomeKind pickThemedPeak(BiomeTheme theme, ThemeEnvironment env, Random random) {
+		for (BiomeKind k : theme.allBiomes()) {
+			if (k == BiomeKind.ALPINE || k == BiomeKind.VOLCANIC_HIGHLANDS || k == BiomeKind.STONY_BARRENS) return k;
+		}
+		if (env.infernal()) return BiomeKind.VOLCANIC_HIGHLANDS;
+		if (env.frozen()) return BiomeKind.ALPINE;
+		return random.nextBoolean() ? BiomeKind.ALPINE : BiomeKind.STONY_BARRENS;
+	}
+
+	private static BiomeKind pickThemedCave(BiomeTheme theme, ThemeEnvironment env, Random random) {
+		List<BiomeKind> themedCaves = theme.allBiomes().stream()
+				.filter(k -> k.category() == BiomeKind.Category.CAVE)
+				.toList();
+		if (!themedCaves.isEmpty()) {
+			return themedCaves.get(random.nextInt(themedCaves.size()));
+		}
+		if (env.infernal()) return BiomeKind.DRIPSTONE_CAVES;
+		if (env.voidLike() || env.abyssal()) return random.nextBoolean() ? BiomeKind.SHADOW_CAVES : BiomeKind.CRYSTAL_CAVES;
+		if (env.luminous()) return random.nextBoolean() ? BiomeKind.GEODE_GARDEN : BiomeKind.LUSH_CAVES;
+		BiomeKind[] general = {
+				BiomeKind.LUSH_CAVES, BiomeKind.DRIPSTONE_CAVES, BiomeKind.CRYSTAL_CAVES,
+				BiomeKind.GEODE_GARDEN, BiomeKind.FUNGAL_CAVES, BiomeKind.ROOT_CAVES, BiomeKind.SHADOW_CAVES
+		};
+		return general[random.nextInt(general.length)];
+	}
+
+	// ---------------------------------------------------------------------
+	// Terrain-Synced MultiNoise Climate Distribution
+	// ---------------------------------------------------------------------
+
+	private static JsonElement generateDimensionJson(
+			Identifier dimensionTypeId,
+			List<GeneratedBiome> biomes,
+			TerrainSelection terrain,
+			Identifier noiseSettingsRef
+	) {
+		MultiNoise.Builder biomeSource = new MultiNoise.Builder();
+		TerrainShape shape = terrain.shape();
+		boolean multiDeck = (shape == TerrainShape.LAYERED || shape == TerrainShape.ISOLATED_LAYERS);
+		boolean dualDeck = (shape == TerrainShape.DUAL_SURFACE);
+
+		// Group biomes by ecological role so every niche sits cleanly in its matching terrain zone
+		// with mathematically disjoint 6D MultiNoise parameter boxes (required by MC 26.4 Climate.ParameterList.validate).
+		List<GeneratedBiome> caves = new ArrayList<>();
+		List<GeneratedBiome> oceans = new ArrayList<>();
+		List<GeneratedBiome> coasts = new ArrayList<>();
+		List<GeneratedBiome> rivers = new ArrayList<>();
+		List<GeneratedBiome> peaks = new ArrayList<>();
+		List<GeneratedBiome> land = new ArrayList<>();
+
+		for (GeneratedBiome b : biomes) {
+			switch (b.role()) {
+				case CAVE -> caves.add(b);
+				case OCEAN -> oceans.add(b);
+				case COAST -> coasts.add(b);
+				case RIVER -> rivers.add(b);
+				case PEAK -> peaks.add(b);
+				case CORE_LAND, ACCENT_LAND -> land.add(b);
+			}
+		}
+
+		// Multi-deck / dual-deck worlds partition the full depth axis across vertical decks,
+		// so fold caves into the lower deck and keep surface features on the upper deck to prevent depth overlap.
+		if (multiDeck || dualDeck) {
+			for (GeneratedBiome c : caves) {
+				land.add(new GeneratedBiome(c.id(), c.name(), c.kind(), BiomeRole.CORE_LAND, VerticalBand.LOWER_DECK, c.temperature(), c.humidity()));
+			}
+			caves.clear();
+		}
+
+		// If a dimension only has ocean/coast/peak biomes without land, fold them into land
+		if (land.isEmpty()) {
+			land.addAll(peaks);
+			peaks.clear();
+		}
+		if (land.isEmpty()) {
+			land.addAll(oceans);
+			oceans.clear();
+		}
+		if (land.isEmpty()) {
+			land.addAll(biomes);
+			caves.clear();
+			coasts.clear();
+			rivers.clear();
+		}
+
+		// Depth ranges: surface groups strictly stay <= 0.28 when caves exist (caves occupy [0.28, 1.45]).
+		Parameter surfaceDepth = (multiDeck || dualDeck)
+				? depthForBand(VerticalBand.UPPER_DECK, dualDeck)
+				: (!caves.isEmpty() ? Parameter.span(-1.35f, 0.28f) : surfaceDepthFor(shape));
+
+		// Continentalness ranges (strictly non-overlapping):
+		//   oceans: [-1.20, -0.24]
+		//   coasts: [-0.24, -0.06] (or [-1.20, -0.06] if no oceans)
+		//   land / peaks / rivers: starts where coasts/oceans end -> 1.20
+		float landContMin = !coasts.isEmpty() ? -0.06f : (!oceans.isEmpty() ? -0.24f : -1.20f);
+		Parameter landCont = Parameter.span(landContMin, 1.20f);
+		Parameter landErosion = peaks.isEmpty()
+				? Parameter.span(-1.10f, 1.10f)
+				: Parameter.span(-0.22f, 1.10f);
+
+		// 1. Land biomes: partition (temperature, humidity) across [-1, 1] x [-1, 1].
+		//    When rivers exist on the surface deck, split land's weirdness around the river trough [-0.075, 0.075].
+		if (multiDeck || dualDeck) {
+			Map<VerticalBand, List<GeneratedBiome>> byBand = new EnumMap<>(VerticalBand.class);
+			for (GeneratedBiome b : land) {
+				VerticalBand band = switch (b.band()) {
+					case LOWER_DECK, UNDERGROUND -> VerticalBand.LOWER_DECK;
+					case MIDDLE_DECK -> dualDeck ? VerticalBand.LOWER_DECK : VerticalBand.MIDDLE_DECK;
+					case UPPER_DECK, SURFACE -> VerticalBand.UPPER_DECK;
+				};
+				byBand.computeIfAbsent(band, ignored -> new ArrayList<>()).add(b);
+			}
+			for (Map.Entry<VerticalBand, List<GeneratedBiome>> entry : byBand.entrySet()) {
+				VerticalBand band = entry.getKey();
+				Parameter bandDepth = depthForBand(band, dualDeck);
+				if (band == VerticalBand.UPPER_DECK) {
+					addLandWithOptionalRiverSplit(biomeSource, entry.getValue(), landCont, landErosion, bandDepth, !rivers.isEmpty());
+				} else {
+					addClimatePartitioned(
+							biomeSource, entry.getValue(),
+							Parameter.span(-1.20f, 1.20f),
+							Parameter.span(-1.10f, 1.10f),
+							bandDepth,
+							Parameter.span(-1.10f, 1.10f)
+					);
+				}
+			}
+		} else {
+			addLandWithOptionalRiverSplit(biomeSource, land, landCont, landErosion, surfaceDepth, !rivers.isEmpty());
+		}
+
+		// 2. Alpine / Mountain Peak biomes: low erosion [-1.15, -0.22] + inland continentalness -> mountain crests!
+		if (!peaks.isEmpty()) {
+			addClimatePartitioned(
+					biomeSource, peaks,
+					landCont,
+					Parameter.span(-1.15f, -0.22f),
+					surfaceDepth,
+					Parameter.span(-1.10f, 1.10f)
+			);
+		}
+
+		// 3. Oceans: low continentalness [-1.20, -0.24] -> actual sea basins!
+		if (!oceans.isEmpty()) {
+			addClimatePartitioned(
+					biomeSource, oceans,
+					Parameter.span(-1.20f, -0.24f),
+					Parameter.span(-1.10f, 1.10f),
+					surfaceDepth,
+					Parameter.span(-1.10f, 1.10f)
+			);
+		}
+
+		// 4. Coasts & beaches: continentalness transition band wrapping oceans!
+		if (!coasts.isEmpty()) {
+			Parameter coastCont = oceans.isEmpty()
+					? Parameter.span(-1.20f, -0.06f)
+					: Parameter.span(-0.24f, -0.06f);
+			addClimatePartitioned(
+					biomeSource, coasts,
+					coastCont,
+					Parameter.span(-1.10f, 1.10f),
+					surfaceDepth,
+					Parameter.span(-1.10f, 1.10f)
+			);
+		}
+
+		// 5. Rivers & freshwater valleys: ridge zero-crossings [-0.075, 0.075] inland!
+		if (!rivers.isEmpty()) {
+			addClimatePartitioned(
+					biomeSource, rivers,
+					landCont,
+					landErosion,
+					surfaceDepth,
+					Parameter.span(-0.075f, 0.075f)
+			);
+		}
+
+		// 6. Subterranean cave biomes: positive depth [0.28, 1.45] deep underground!
+		if (!caves.isEmpty()) {
+			addClimatePartitioned(
+					biomeSource, caves,
+					Parameter.span(-1.20f, 1.20f),
+					Parameter.span(-1.10f, 1.10f),
+					Parameter.span(0.28f, 1.45f),
+					Parameter.span(-1.10f, 1.10f)
+			);
+		}
+
+		Dimension dimension = Dimension.dimension()
+				.type(dimensionTypeId)
+				.noiseGenerator(noiseSettingsRef, biomeSource.build());
+		return Dimension.CODEC.encodeStart(JsonOps.INSTANCE, dimension).getOrThrow();
+	}
+
+	private static void addLandWithOptionalRiverSplit(
+			MultiNoise.Builder biomeSource,
+			List<GeneratedBiome> land,
+			Parameter landCont,
+			Parameter landErosion,
+			Parameter depth,
+			boolean splitForRivers
+	) {
+		if (!splitForRivers) {
+			addClimatePartitioned(biomeSource, land, landCont, landErosion, depth, Parameter.span(-1.10f, 1.10f));
+		} else {
+			addClimatePartitioned(biomeSource, land, landCont, landErosion, depth, Parameter.span(-1.10f, -0.075f));
+			addClimatePartitioned(biomeSource, land, landCont, landErosion, depth, Parameter.span(0.075f, 1.10f));
+		}
+	}
+
+	/**
+	 * Partitions a group of biomes into balanced, non-starving Voronoi cells across the
+	 * {@code (temperature, humidity)} plane in {@code [-1.0, 1.0]} sorted by each biome's
+	 * real temperature and moisture so warm biomes neighbor warm biomes and wet biomes
+	 * neighbor wet biomes!
+	 */
+	private static void addClimatePartitioned(
+			MultiNoise.Builder builder,
+			List<GeneratedBiome> group,
+			Parameter continentalness,
+			Parameter erosion,
+			Parameter depth,
+			Parameter weirdness
+	) {
+		for (ClimateCell cell : partitionClimate(group)) {
+			builder.add(cell.biome().id(), new Parameters(
+					Parameter.span(cell.box().minTemperature(), cell.box().maxTemperature()),
+					Parameter.span(cell.box().minVegetation(), cell.box().maxVegetation()),
+					continentalness,
+					erosion,
+					depth,
+					weirdness,
+					0.0f
+			));
+		}
+	}
+
+	/** One biome's share of the {@code (temperature, humidity)} plane. */
+	private record ClimateCell(GeneratedBiome biome, SurfaceRuleGenerator.ClimateBox box) {}
+
+	/**
+	 * The {@code (temperature, humidity)} grid {@link #addClimatePartitioned} lays a biome group out on:
+	 * sorted by temperature into columns, then by humidity within each column.
+	 */
+	private static List<ClimateCell> partitionClimate(List<GeneratedBiome> group) {
+		int n = group.size();
+		if (n == 0) return List.of();
+		if (n == 1) {
+			return List.of(new ClimateCell(group.get(0), new SurfaceRuleGenerator.ClimateBox(-1.0f, 1.0f, -1.0f, 1.0f)));
+		}
+
+		// Sort by temperature first, split into temperature bands, then sort each band by humidity
+		List<GeneratedBiome> sorted = new ArrayList<>(group);
+		sorted.sort(Comparator.comparingDouble(GeneratedBiome::temperature)
+				.thenComparingDouble(GeneratedBiome::humidity)
+				.thenComparing(b -> b.id().toString()));
+
+		int cols = (int) Math.ceil(Math.sqrt(n));
+		int rows = (int) Math.ceil((double) n / cols);
+
+		List<ClimateCell> cells = new ArrayList<>(n);
+		int idx = 0;
+		for (int c = 0; c < cols && idx < n; c++) {
+			float tMin = -1.0f + (2.0f * c) / cols;
+			float tMax = -1.0f + (2.0f * (c + 1)) / cols;
+			int remainingBiomes = n - idx;
+			int remainingCols = cols - c;
+			int inThisCol = Math.min(rows, (int) Math.ceil((double) remainingBiomes / remainingCols));
+
+			List<GeneratedBiome> colBiomes = new ArrayList<>(sorted.subList(idx, idx + inThisCol));
+			idx += inThisCol;
+			colBiomes.sort(Comparator.comparingDouble(GeneratedBiome::humidity)
+					.thenComparing(b -> b.id().toString()));
+
+			for (int r = 0; r < inThisCol; r++) {
+				float hMin = -1.0f + (2.0f * r) / inThisCol;
+				float hMax = -1.0f + (2.0f * (r + 1)) / inThisCol;
+				cells.add(new ClimateCell(colBiomes.get(r), new SurfaceRuleGenerator.ClimateBox(tMin, tMax, hMin, hMax)));
+			}
+		}
+		return cells;
+	}
+
+	/**
+	 * Where the biomes of {@code kind} sit in a built world's climate plane, for the terrain to read
+	 * back. Only valid when every biome is land, which {@link #generateDimensionJson} then lays out with
+	 * exactly this partition; for anything else this returns nothing.
+	 */
+	private static List<SurfaceRuleGenerator.ClimateBox> climateBoxesOf(List<GeneratedBiome> biomes, BiomeKind kind) {
+		for (GeneratedBiome biome : biomes) {
+			if (biome.role() != BiomeRole.CORE_LAND && biome.role() != BiomeRole.ACCENT_LAND) return List.of();
+		}
+		List<SurfaceRuleGenerator.ClimateBox> boxes = new ArrayList<>();
+		for (ClimateCell cell : partitionClimate(biomes)) {
+			if (cell.biome().kind() == kind) boxes.add(cell.box());
+		}
+		return boxes;
+	}
+
+	private static Parameter surfaceDepthFor(TerrainShape shape) {
+		return switch (shape) {
+			case SURFACE, SINKHOLE, GLACIAL, MEGAFLORA, MIRROR, DRAINED_OCEAN, LUNAR, SUBMERGED -> Parameter.span(-1.35f, 0.28f);
+			case CEILING -> Parameter.span(-0.85f, 0.95f);
+			case CAVERNOUS, INTERIOR, POCKETED, TUBULAR, CELLULAR -> Parameter.span(-0.90f, 1.00f);
+			default -> Parameter.span(-1.00f, 1.00f);
+		};
+	}
+
+	private static Parameter depthForBand(VerticalBand band, boolean dualDeck) {
+		if (dualDeck) {
+			return band == VerticalBand.UPPER_DECK
+					? Parameter.span(-1.00f, 0.05f)
+					: Parameter.span(0.05f, 1.00f);
+		}
+		return switch (band) {
+			case UPPER_DECK -> Parameter.span(-1.05f, -0.24f);
+			case MIDDLE_DECK -> Parameter.span(-0.24f, 0.28f);
+			case LOWER_DECK -> Parameter.span(0.28f, 1.05f);
+			default -> Parameter.span(-1.00f, 1.00f);
+		};
+	}
+
+	// ---------------------------------------------------------------------
+	// Biome creation: visuals, rich 26.4 features, mob ecosystems
+	// ---------------------------------------------------------------------
 
 	private static GeneratedBiome createBiome(
 			RuntimeResourcePack dataPack,
 			long seed,
 			int index,
-			BiomeKind kind,
+			BiomeSlot slot,
 			TerrainSelection terrain,
 			BiomeTheme theme,
+			List<BackroomsFixturesFeature.ZoneEntry> builtZones,
 			Random nameRandom,
 			Map<Identifier, String> existingNames,
-			Identifier[] treeFeatureIds,
+			DimensionFeatures.DimensionFeatureSuite featureSuite,
+			Identifier[] oreFeatureIds,
 			GeogenesisDimensionsConfig.TreeSettings treeSettings,
 			GeogenesisDimensionsConfig.VisualSettings visualSettings
 	) {
-		float temperature = variedTemperature(kind, randomFor(seed, "biome_climate/" + index));
-		float humidity = variedHumidity(kind, randomFor(seed, "biome_humidity/" + index));
+		BiomeKind kind = slot.kind();
+		float temperature = variedTemperature(kind, channelRandom(seed, "biome_climate/" + index));
+		float humidity = variedHumidity(kind, channelRandom(seed, "biome_humidity/" + index));
 		NamedId named = uniqueBiomeName(nameRandom, kind, temperature, humidity, existingNames);
 
-		Identifier[] customTrees = treeFeatureIds.length == 0
-				|| !treeSettings.customTreesEnabled()
-				|| doesNotSupportCustomTrees(kind)
-				? new Identifier[0]
-				: treeFeatureIds;
+		boolean multiLayer = usesMultiLayerTrees(terrain.shape()) || slot.role() == BiomeRole.CAVE;
+		Identifier customTree = (!treeSettings.customTreesEnabled() || doesNotSupportCustomTrees(kind))
+				? null
+				: featureSuite.treeFor(kind, multiLayer);
+		Identifier fixtures = null;
+		if (terrain.shape() == TerrainShape.MEGASTRUCTURE && kind.builtZone()) {
+			// Every zone biome lists the dimension's one fixtures feature; it is written once all are known
+			builtZones.add(builtZoneEntry(seed, named.id(), kind));
+			fixtures = builtFixturesPlacedId(seed);
+		}
 
 		dataPack.addBiome(named.id(), generateBiome(
 				kind,
 				temperature,
 				humidity,
 				terrain,
-				randomFor(seed, "biome_visual/" + named.id()),
-				customTrees,
+				channelRandom(seed, "biome_visual/" + named.id()),
+				customTree,
+				featureSuite,
+				oreFeatureIds,
 				theme,
 				visualSettings,
-				treeSettings.replaceVanillaTrees()
+				treeSettings.replaceVanillaTrees(),
+				fixtures
 		));
 
-		return new GeneratedBiome(named.id(), named.name(), kind, temperature, humidity);
+		return new GeneratedBiome(named.id(), named.name(), kind, slot.role(), slot.band(), temperature, humidity);
+	}
+
+	/** The placed fixtures feature every zone biome of a built world lists. */
+	private static Identifier builtFixturesPlacedId(long seed) {
+		return modId("placed_built_fixtures/" + stableToken(seed));
+	}
+
+	/**
+	 * Registers the built world's fixtures feature (ceiling lights on a grid, pools, pipes, parking
+	 * lines, props) for all of its zone biomes. It has no placement modifiers and every zone biome lists
+	 * the same placed feature, so it runs once per chunk and fits out each face for the zone it is in.
+	 */
+	private static void registerBuiltZoneFixtures(
+			RuntimeResourcePack dataPack,
+			long seed,
+			List<BackroomsFixturesFeature.ZoneEntry> zones,
+			SurfaceRuleGenerator.MegastructureLayout layout
+	) {
+		Identifier featureId = modId("built_fixtures/" + stableToken(seed));
+		dataPack.addFeature(featureId, net.vampirestudios.packwright.data.worldgen.feature.Feature
+				.of(BackroomsFixturesFeature.TYPE_ID.toString())
+				.property("zones", zones, BackroomsFixturesFeature.ZoneEntry.CODEC)
+				.property("min_y", layout.baseY())
+				.property("max_y", layout.topY())
+				.property("storey", layout.storey())
+				.property("room_x", layout.roomX())
+				.property("room_z", layout.roomZ()));
+		dataPack.addPlacedFeature(builtFixturesPlacedId(seed),
+				net.vampirestudios.packwright.data.worldgen.feature.PlacedFeature.placedReference(featureId));
+	}
+
+	/** Which fittings a zone biome gets, and its ceiling light. */
+	private static BackroomsFixturesFeature.ZoneEntry builtZoneEntry(long seed, Identifier biomeId, BiomeKind kind) {
+		BackroomsFixturesFeature.Zone zone = switch (kind) {
+			case POOLROOMS -> BackroomsFixturesFeature.Zone.POOLROOMS;
+			case LIGHTS_OUT -> BackroomsFixturesFeature.Zone.LIGHTS_OUT;
+			case PARKING_LEVEL -> BackroomsFixturesFeature.Zone.PARKING;
+			case PIPE_WORKS -> BackroomsFixturesFeature.Zone.PIPE_WORKS;
+			case SERVER_VAULTS -> BackroomsFixturesFeature.Zone.SERVER_VAULTS;
+			case ATRIUM_MALL -> BackroomsFixturesFeature.Zone.ATRIUM_MALL;
+			case ARCHIVE_STACKS -> BackroomsFixturesFeature.Zone.ARCHIVE_STACKS;
+			case LIMINAL_HOTEL -> BackroomsFixturesFeature.Zone.LIMINAL_HOTEL;
+			default -> BackroomsFixturesFeature.Zone.HALLS;
+		};
+		// Drawn in a fixed order from a per-dimension source, so every biome of a zone gets the same light
+		Random random = channelRandom(seed, "built_zone_lights");
+		String[] hallsLights = {"sea_lantern", "pearlescent_froglight", "ochre_froglight", "glowstone"};
+		String[] poolLights = {"sea_lantern", "pearlescent_froglight"};
+		String[] parkingLights = {"pearlescent_froglight", "verdant_froglight", "sea_lantern"};
+		String[] serverLights = {"sea_lantern", "verdant_froglight", "waxed_copper_bulb"};
+		String[] mallLights = {"pearlescent_froglight", "ochre_froglight", "sea_lantern"};
+		String[] archiveLights = {"ochre_froglight", "glowstone"};
+		String[] hotelLights = {"ochre_froglight", "glowstone"};
+		String hallsLight = hallsLights[random.nextInt(hallsLights.length)];
+		String poolLight = poolLights[random.nextInt(poolLights.length)];
+		String parkingLight = parkingLights[random.nextInt(parkingLights.length)];
+		String serverLight = serverLights[random.nextInt(serverLights.length)];
+		String mallLight = mallLights[random.nextInt(mallLights.length)];
+		String archiveLight = archiveLights[random.nextInt(archiveLights.length)];
+		String hotelLight = hotelLights[random.nextInt(hotelLights.length)];
+		String light = switch (zone) {
+			case HALLS, LIGHTS_OUT -> hallsLight;
+			case POOLROOMS -> poolLight;
+			case PARKING -> parkingLight;
+			case PIPE_WORKS -> "waxed_copper_bulb";
+			case SERVER_VAULTS -> serverLight;
+			case ATRIUM_MALL -> mallLight;
+			case ARCHIVE_STACKS -> archiveLight;
+			case LIMINAL_HOTEL -> hotelLight;
+		};
+		return new BackroomsFixturesFeature.ZoneEntry(biomeId, zone, vanillaId(light));
+	}
+
+	private static boolean usesMultiLayerTrees(TerrainShape shape) {
+		return switch (shape) {
+			case CAVERNOUS, DUAL_SURFACE, LAYERED, ISOLATED_LAYERS, INTERIOR, POCKETED, TUBULAR, CELLULAR -> true;
+			default -> false;
+		};
+	}
+
+	private static Biome generateBiome(
+			BiomeKind kind,
+			float temperature,
+			float humidity,
+			TerrainSelection terrain,
+			Random random,
+			Identifier customTreeFeatureId,
+			DimensionFeatures.DimensionFeatureSuite featureSuite,
+			Identifier[] oreFeatureIds,
+			BiomeTheme biomeTheme,
+			GeogenesisDimensionsConfig.VisualSettings visualSettings,
+			boolean replaceVanillaTrees,
+			Identifier fixturesFeatureId
+	) {
+		BiomeVisual visual = visualFor(kind, temperature, humidity);
+		Biome.Generation generation = new Biome.Generation();
+		Biome.SpawnSettings spawn = new Biome.SpawnSettings();
+
+		// Carvers (none in the built world, where caves would cut through the rooms and drain the pools)
+		if (!kind.builtZone()) {
+			generation.addCarver(vanillaId("cave"));
+		}
+		if (kind.category() == BiomeKind.Category.CAVE) {
+			generation.addCarver(vanillaId("cave_extra_underground"));
+		}
+		if (!kind.builtZone() && supportsSurfaceCanyons(terrain.shape())
+				&& kind.category() != BiomeKind.Category.OCEAN
+				&& kind.category() != BiomeKind.Category.FRESHWATER) {
+			generation.addCarver(vanillaId("canyon"));
+		}
+
+		// Collect features into step-indexed canonical lists (preserving strict global order!)
+		BiomeEcology.populateFeatures(generation, kind, terrain, customTreeFeatureId, featureSuite, oreFeatureIds, replaceVanillaTrees, fixturesFeatureId);
+		BiomeEcology.populateSpawns(spawn, kind);
+
+		// Perceptual OKLCh color harmony blended with the dimension's theme palette
+		String skyColor = visual.skyColor();
+		String fogColor = visual.fogColor();
+		String waterColor = visual.waterColor();
+		String grassColor = visual.grassColor();
+		String foliageColor = visual.foliageColor();
+		String dryFoliageColor = visual.dryFoliageColor();
+
+		if (visualSettings.biomeColorVariationEnabled()) {
+			float skyAmt = visualSettings.skyColorVariation() / 160.0f;
+			float fogAmt = visualSettings.fogColorVariation() / 160.0f;
+			float waterAmt = visualSettings.waterColorVariation() / 140.0f;
+			float plantAmt = visualSettings.plantColorVariation() / 120.0f;
+
+			skyColor = OKLCh.shiftHex(skyColor, signed(random) * skyAmt * 0.6f, signed(random) * skyAmt * 0.4f, signed(random) * skyAmt * 1.1f);
+			fogColor = OKLCh.shiftHex(fogColor, signed(random) * fogAmt * 0.6f, signed(random) * fogAmt * 0.4f, signed(random) * fogAmt * 1.1f);
+			waterColor = OKLCh.shiftHex(waterColor, signed(random) * waterAmt * 0.5f, signed(random) * waterAmt * 0.5f, signed(random) * waterAmt * 0.9f);
+
+			float hueShift = visualSettings.plantPaletteDiversityEnabled() ? signed(random) * 0.38f : signed(random) * 0.14f;
+			grassColor = OKLCh.shiftHex(grassColor, signed(random) * plantAmt * 0.5f, signed(random) * plantAmt * 0.4f, hueShift);
+			foliageColor = OKLCh.shiftHex(foliageColor, signed(random) * plantAmt * 0.5f, signed(random) * plantAmt * 0.4f, hueShift * 1.15f);
+			dryFoliageColor = OKLCh.shiftHex(dryFoliageColor, signed(random) * plantAmt * 0.5f, signed(random) * plantAmt * 0.4f, hueShift * 0.85f);
+		}
+
+		BiomeTheme.Visuals themedVisuals = biomeTheme.applyVisuals(
+				kind, skyColor, fogColor, waterColor, grassColor, foliageColor, random
+		);
+		skyColor = themedVisuals.sky();
+		fogColor = themedVisuals.fog();
+		waterColor = themedVisuals.water();
+		grassColor = themedVisuals.grass();
+		foliageColor = themedVisuals.foliage();
+		dryFoliageColor = blendHex(dryFoliageColor, foliageColor, 0.42f);
+
+		var attribMap = new HashMap<Identifier, AttributeValue>();
+		attribMap.put(EnvironmentAttributes.SKY_COLOR, AttributeValue.ofString(skyColor));
+		attribMap.put(EnvironmentAttributes.FOG_COLOR, AttributeValue.ofString(fogColor));
+		attribMap.put(EnvironmentAttributes.WATER_FOG_COLOR, AttributeValue.ofString(waterColor));
+		attribMap.put(EnvironmentAttributes.FOG_END_DISTANCE, AttributeValue.ofFloat(fogDistanceFor(kind, terrain.shape())));
+		attribMap.put(EnvironmentAttributes.WATER_FOG_END_DISTANCE, AttributeValue.ofFloat(waterFogDistanceFor(kind)));
+
+		Biome biome = Biome.biome()
+				.hasPrecipitation(visual.hasPrecipitation())
+				.temperature(temperature)
+				.downfall(humidity)
+				.temperatureModifier(kind == BiomeKind.FROZEN_OCEAN ? "frozen" : "none")
+				.generation(generation)
+				.attributes(attribMap);
+		if (!spawn.isEmpty()) {
+			biome.spawnSettings(spawn);
+		}
+
+		Biome.Effects effects = new Biome.Effects()
+				.waterColor(hex(waterColor))
+				.grassColor(hex(grassColor))
+				.foliageColor(hex(foliageColor))
+				.dryFoliageColor(hex(dryFoliageColor));
+		if (kind.category() == BiomeKind.Category.WETLAND) {
+			effects.grassColorModifier("swamp");
+		} else if (kind == BiomeKind.SHADOW_FOREST) {
+			effects.grassColorModifier("dark_forest");
+		}
+		// Work around Packwright Biome.effects() first-call null guard (sets effects reliably on 2nd call)
+		return biome.effects(effects).effects(effects);
+	}
+
+	// ---------------------------------------------------------------------
+	// Names, Civilization, & Helper Methods
+	// ---------------------------------------------------------------------
+
+	private static void registerCivilizationStructures(
+			RuntimeResourcePack dataPack,
+			long dimensionSeed,
+			String dimensionPath,
+			Collection<Identifier> biomeIds,
+			CivilizationSystem.History history,
+			MaterialAssignment materials,
+			DimensionLootTables.TableSet lootTables
+	) {
+		if (history == null) return;
+		List<Map.Entry<String, Double>> qualifying = history.influences().entrySet().stream()
+				.filter(entry -> entry.getValue() >= 0.25)
+				.sorted(Map.Entry.comparingByKey())
+				.toList();
+		if (qualifying.isEmpty()) {
+			LandmarkStructures.registerForDimensionHistory(
+					dataPack,
+					dimensionPath,
+					biomeIds,
+					channelRandom(dimensionSeed, "dimension_history_structures"),
+					materials,
+					lootTables,
+					history
+			);
+			return;
+		}
+		qualifying.forEach(entry -> {
+			String civilizationName = entry.getKey();
+			String civilizationPath = slugify(civilizationName);
+			long structureSeed = civilizationStructureSeed(dimensionSeed, civilizationName);
+			LandmarkStructures.registerForCivilization(
+					dataPack, dimensionPath, civilizationPath, biomeIds, new Random(structureSeed), materials, lootTables, history
+			);
+		});
+	}
+
+	private static long civilizationStructureSeed(long dimensionSeed, String civilizationName) {
+		return dimensionSeed ^ SeedMixer.fnv1a64(civilizationName);
 	}
 
 	private static void addClientLangEntries(
@@ -349,16 +1358,13 @@ public final class SeededWorldgenBuilder {
 			TerrainSelection terrain,
 			BiomeTheme theme,
 			float averageTemperature,
+			CivilizationSystem.History history,
 			Map<Identifier, JsonElement> existing
 	) {
 		String lastName = "Unnamed Dimension";
 		for (int attempt = 0; attempt < MAX_NAME_REROLLS; attempt++) {
 			String name = SeedNameGenerator.dimensionName(
-					random,
-					terrain.shape(),
-					terrain.traits(),
-					theme,
-					averageTemperature
+					random, terrain.shape(), terrain.traits(), theme, averageTemperature, history
 			);
 			lastName = name;
 			Identifier id = idFromName(name);
@@ -369,7 +1375,6 @@ public final class SeededWorldgenBuilder {
 
 	private static NamedId qualifiedName(String baseName, Collection<Identifier> existing) {
 		for (String qualifier : NAME_QUALIFIERS) {
-			// "The Silent Vale" qualifies as "The Upper Silent Vale", not "Upper The Silent Vale"
 			String name = baseName.startsWith("The ")
 					? "The " + qualifier + " " + baseName.substring(4)
 					: qualifier + " " + baseName;
@@ -381,555 +1386,6 @@ public final class SeededWorldgenBuilder {
 
 	private static Identifier idFromName(String name) {
 		return modId(slugify(name));
-	}
-
-	private static Biome generateBiome(BiomeKind kind, float temperature, float humidity, TerrainSelection terrain, Random random,
-	                                   Identifier[] treeFeatureIds, BiomeTheme biomeTheme,
-	                                   GeogenesisDimensionsConfig.VisualSettings visualSettings,
-	                                   boolean replaceVanillaTrees) {
-		BiomeVisual visual = visualFor(kind, temperature, humidity);
-		Biome.Generation generation = new Biome.Generation();
-		Biome.SpawnSettings spawn = new Biome.SpawnSettings();
-
-		addBaseGeneration(generation, kind, terrain.shape());
-		addCategoryGeneration(generation, kind, random);
-		addCategorySpawns(spawn, kind);
-
-		for (Identifier treeFeatureId : treeFeatureIds) {
-			generation.addFeature(9, treeFeatureId);
-		}
-		if (replaceVanillaTrees && treeFeatureIds.length > 0) {
-			generation = withoutReplacedVanillaTrees(generation);
-		}
-
-		String fogColor = visual.fogColor();
-		String skyColor = visual.skyColor();
-		String waterColor = visual.waterColor();
-		String grassColor = visual.grassColor();
-		String dryFoliageColor = visual.dryFoliageColor();
-
-		if (visualSettings.biomeColorVariationEnabled()) {
-			fogColor = perturbColor(fogColor, random, visualSettings.fogColorVariation());
-			skyColor = perturbColor(skyColor, random, visualSettings.skyColorVariation());
-			waterColor = perturbColor(waterColor, random, visualSettings.waterColorVariation());
-			grassColor = perturbColor(grassColor, random, visualSettings.plantColorVariation());
-			dryFoliageColor = perturbColor(dryFoliageColor, random, visualSettings.plantColorVariation());
-			if (visualSettings.plantPaletteDiversityEnabled()) {
-				grassColor = diversifyPlantColor(grassColor, random, kind);
-				dryFoliageColor = diversifyPlantColor(dryFoliageColor, random, kind);
-			}
-		}
-
-		BiomeTheme.Visuals themedVisuals = biomeTheme.applyVisuals(kind, skyColor, fogColor, waterColor,
-				grassColor, dryFoliageColor, random);
-		skyColor = themedVisuals.sky();
-		fogColor = themedVisuals.fog();
-		waterColor = themedVisuals.water();
-		grassColor = themedVisuals.grass();
-		dryFoliageColor = themedVisuals.foliage();
-
-		var attribMap = new HashMap<Identifier, AttributeValue>();
-		attribMap.put(EnvironmentAttributes.SKY_COLOR, AttributeValue.ofString(skyColor));
-		attribMap.put(EnvironmentAttributes.FOG_COLOR, AttributeValue.ofString(fogColor));
-		attribMap.put(EnvironmentAttributes.WATER_FOG_COLOR, AttributeValue.ofString(waterColor));
-		if (!spawn.isEmpty()) {
-			attribMap.put(vanillaId("gameplay/natural_mob_spawns"), naturalMobSpawns(spawn));
-		}
-
-		Biome biome = Biome.biome()
-				.hasPrecipitation(visual.hasPrecipitation())
-				.temperature(temperature)
-				.downfall(humidity)
-				.temperatureModifier("none")
-				.generation(generation)
-				.attributes(attribMap);
-
-		return applyEffects(biome, new Biome.Effects()
-				.waterColor(hex(waterColor))
-				.foliageColor(hex(grassColor))
-				.dryFoliageColor(hex(dryFoliageColor))
-				.grassColor(hex(grassColor))
-		);
-	}
-
-	private static void addBaseGeneration(Biome.Generation generation, BiomeKind kind, TerrainShape shape) {
-		generation
-				.addCarver(vanillaId("cave"))
-				.addFeature(6, vanillaId("ore_coal_upper"))
-				.addFeature(6, vanillaId("ore_iron_middle"));
-		if (supportsSurfaceCanyons(shape)
-				&& kind.category() != BiomeKind.Category.OCEAN
-				&& kind.category() != BiomeKind.Category.FRESHWATER) {
-			generation.addCarver(vanillaId("canyon"));
-		}
-	}
-
-	// Biome generators
-	// ---------------------------------------------------------------------
-
-	private static void addCategoryGeneration(Biome.Generation generation, BiomeKind kind, Random random) {
-		switch (kind.category()) {
-			case FOREST ->
-					generation.addFeature(9, vanillaTreeFor(kind, random)).addFeature(9, vanillaId(kind.moisture() == BiomeKind.Moisture.HUMID ? "patch_grass_jungle" : "patch_grass_forest")).addFeature(9, vanillaId("forest_flowers"));
-			case GRASSLAND ->
-					generation.addFeature(9, vanillaId(kind == BiomeKind.MEADOW || kind == BiomeKind.ALPINE_MEADOW ? "trees_meadow" : "trees_plains")).addFeature(9, vanillaId(kind == BiomeKind.SAVANNA ? "patch_grass_savanna" : "patch_grass_normal")).addFeature(9, vanillaId("flower_plain"));
-			case WETLAND ->
-					generation.addFeature(9, vanillaId("trees_swamp")).addFeature(9, vanillaId("patch_grass_normal")).addFeature(9, vanillaId("patch_waterlily"));
-			case ARID -> generation.addFeature(6, vanillaId("ore_copper")).addFeature(9, vanillaId("patch_dead_bush"));
-			case ROCKY ->
-					generation.addFeature(6, vanillaId("ore_copper_large")).addFeature(9, vanillaId("patch_grass_badlands"));
-			case COAST, FRESHWATER, OCEAN ->
-					generation.addFeature(5, vanillaId("seagrass_river")).addFeature(5, vanillaId(kind == BiomeKind.REEF ? "warm_ocean_vegetation" : "seagrass_normal"));
-			case CAVE ->
-					generation.addCarver(vanillaId("cave_extra_underground")).addFeature(6, vanillaId("ore_lapis")).addFeature(9, caveVegetationFor(kind));
-			case VOLCANIC ->
-					generation.addFeature(6, vanillaId("ore_magma")).addFeature(6, vanillaId("ore_quartz_nether")).addFeature(6, vanillaId(kind == BiomeKind.BASALT_FIELDS || kind == BiomeKind.LAVA_DELTAS ? "basalt_blobs" : "glowstone"));
-			case EXOTIC ->
-					generation.addFeature(9, vanillaId(kind == BiomeKind.CHORUS_WASTES ? "chorus_plant" : "patch_grass_normal"));
-		}
-	}
-
-	private static Identifier vanillaTreeFor(BiomeKind kind, Random random) {
-		return switch (kind) {
-			case BOREAL_FOREST -> vanillaId(random.nextBoolean() ? "trees_taiga" : "trees_snowy");
-			case RAINFOREST -> vanillaId(random.nextBoolean() ? "trees_jungle" : "jungle_bush");
-			case DRY_FOREST -> vanillaId("acacia");
-			case MANGROVE_FOREST, FLOODED_FOREST -> vanillaId("trees_swamp");
-			default -> vanillaId("trees_plains");
-		};
-	}
-
-	private static Identifier caveVegetationFor(BiomeKind kind) {
-		return switch (kind) {
-			case LUSH_CAVES, ROOT_CAVES -> vanillaId("lush_caves_vegetation");
-			case DRIPSTONE_CAVES -> vanillaId("dripstone_cluster");
-			case CRYSTAL_CAVES, GEODE_GARDEN -> vanillaId("amethyst_geode");
-			case FUNGAL_CAVES -> vanillaId("brown_mushroom_normal");
-			case SHADOW_CAVES -> vanillaId("sculk_patch_deep_dark");
-			default -> vanillaId("ore_lapis");
-		};
-	}
-
-	private static void addCategorySpawns(Biome.SpawnSettings spawn, BiomeKind kind) {
-		switch (kind.category()) {
-			case FOREST ->
-					spawn.addSpawner("creature", vanillaId("pig"), 8, 2, 4).addSpawner("creature", vanillaId(kind.temperature() == BiomeKind.Temperature.COLD ? "wolf" : "cow"), 7, 2, 4).addSpawner("monster", vanillaId("zombie"), 90, 4, 4).addSpawner("monster", vanillaId("skeleton"), 80, 4, 4);
-			case GRASSLAND, WETLAND ->
-					spawn.addSpawner("creature", vanillaId("sheep"), 10, 2, 4).addSpawner("creature", vanillaId(kind.category() == BiomeKind.Category.WETLAND ? "frog" : "cow"), 8, 2, 4).addSpawner("monster", vanillaId("zombie"), 95, 4, 4).addSpawner("monster", vanillaId("spider"), 70, 2, 3);
-			case ARID, ROCKY, COAST, FRESHWATER, OCEAN, EXOTIC ->
-					spawn.addSpawner("monster", vanillaId("zombie"), 90, 4, 4).addSpawner("monster", vanillaId("skeleton"), 85, 4, 4);
-			case CAVE ->
-					spawn.addSpawner("monster", vanillaId("zombie"), 95, 4, 4).addSpawner("monster", vanillaId("skeleton"), 90, 4, 4).addSpawner("monster", vanillaId("spider"), 80, 2, 3);
-			case VOLCANIC ->
-					spawn.addSpawner("monster", vanillaId("magma_cube"), 55, 1, 4).addSpawner("monster", vanillaId("zombified_piglin"), 65, 2, 4);
-		}
-	}
-
-	private static BiomeVisual visualFor(BiomeKind kind, float temperature, float humidity) {
-		String fogColor = "#c0d8ff";
-		String skyColor = skyForTemperature(temperature);
-		String waterColor = kind.allowsVeryDarkWater() ? "#1d2638" : "#3f76e4";
-		String grassColor = "#7fb238";
-		String dryFoliageColor = "#8a8c2c";
-		boolean hasPrecipitation = humidity > 0.18F && kind.temperature() != BiomeKind.Temperature.SEARING;
-
-		switch (kind.category()) {
-			case FOREST -> {
-				fogColor = kind == BiomeKind.SHADOW_FOREST ? "#667085" : (kind == BiomeKind.LUMINOUS_FOREST ? "#b8f0c8" : "#c0d8ff");
-				grassColor = kind == BiomeKind.AUTUMN_FOREST ? "#c08035" : (kind == BiomeKind.BLOSSOM_FOREST ? "#9fcf8f" : "#6fa83f");
-				dryFoliageColor = kind == BiomeKind.AUTUMN_FOREST ? "#b36a28" : "#7b8a36";
-			}
-			case GRASSLAND -> {
-				grassColor = kind == BiomeKind.SAVANNA || kind == BiomeKind.STEPPE ? "#b7a14a" : "#87b94a";
-				dryFoliageColor = kind == BiomeKind.TUNDRA ? "#8f9272" : "#9a8c38";
-			}
-			case WETLAND -> {
-				fogColor = "#9fb8aa";
-				waterColor = "#4d7055";
-				grassColor = "#5f8f4a";
-				dryFoliageColor = "#65713f";
-			}
-			case ARID -> {
-				fogColor = "#ded0a0";
-				waterColor = "#4f86a8";
-				grassColor = "#bfa95b";
-				dryFoliageColor = "#b08438";
-				hasPrecipitation = false;
-			}
-			case ROCKY -> {
-				fogColor = "#b8c0c8";
-				grassColor = "#7c9052";
-				dryFoliageColor = "#7a744a";
-			}
-			case COAST, FRESHWATER, OCEAN -> {
-				fogColor = kind == BiomeKind.ABYSSAL_SEA ? "#263248" : "#b4d8ea";
-				waterColor = kind == BiomeKind.TROPICAL_OCEAN || kind == BiomeKind.REEF ? "#32a8b8" : "#3f76e4";
-				grassColor = "#7fa35c";
-			}
-			case CAVE -> {
-				fogColor = kind == BiomeKind.SHADOW_CAVES ? "#1d2230" : "#708090";
-				skyColor = "#303848";
-				waterColor = kind == BiomeKind.SHADOW_CAVES ? "#161b28" : "#365f70";
-				grassColor = kind == BiomeKind.LUSH_CAVES || kind == BiomeKind.ROOT_CAVES ? "#5da84f" : "#6f746e";
-				dryFoliageColor = "#59644b";
-				hasPrecipitation = false;
-			}
-			case VOLCANIC -> {
-				fogColor = "#3a1510";
-				skyColor = "#4a2018";
-				waterColor = "#3f2f24";
-				grassColor = "#4a3a2f";
-				dryFoliageColor = "#4a3a2f";
-				hasPrecipitation = false;
-			}
-			case EXOTIC -> {
-				fogColor = kind == BiomeKind.VOID_WASTES ? "#161724" : "#8d86b8";
-				skyColor = kind == BiomeKind.VOID_WASTES ? "#0f1018" : "#5d66b8";
-				waterColor = kind.allowsVeryDarkWater() ? "#18192c" : "#4755a6";
-				grassColor = kind == BiomeKind.ASTRAL_MEADOW ? "#6cbf8c" : "#7a6fb8";
-				dryFoliageColor = "#7060a0";
-				hasPrecipitation = kind == BiomeKind.ASTRAL_MEADOW;
-			}
-		}
-
-		return new BiomeVisual(fogColor, skyColor, waterColor, grassColor, dryFoliageColor, hasPrecipitation);
-	}
-
-	private static String skyForTemperature(float temperature) {
-		if (temperature <= 0.0F) return "#9bb8d8";
-		if (temperature >= 1.45F) return "#e0a060";
-		if (temperature >= 1.0F) return "#8db8ff";
-		return "#78a7ff";
-	}
-
-	private static Biome applyEffects(Biome biome, Biome.Effects effects) {
-		return biome.effects(effects);
-	}
-
-	private static AttributeValue naturalMobSpawns(Biome.SpawnSettings spawn) {
-		JsonObject json = Biome.SpawnSettings.CODEC.encodeStart(JsonOps.INSTANCE, spawn)
-				.getOrThrow()
-				.getAsJsonObject();
-		json.add("spawn_costs", new JsonObject());
-		return new AttributeValue(new Dynamic<>(JsonOps.INSTANCE, json));
-	}
-
-	private static Biome.Generation withoutReplacedVanillaTrees(Biome.Generation generation) {
-		Biome.Generation filtered = new Biome.Generation();
-		for (Identifier carver : generation.getCarvers()) {
-			filtered.addCarver(carver);
-		}
-		List<List<Identifier>> featureSteps = generation.getFeaturesByStep();
-		for (int step = 0; step < featureSteps.size(); step++) {
-			for (Identifier feature : featureSteps.get(step)) {
-				if (!isReplacedVanillaTreeFeature(feature)) {
-					filtered.addFeature(step, feature);
-				}
-			}
-		}
-		return filtered;
-	}
-
-	private static boolean isReplacedVanillaTreeFeature(Identifier feature) {
-		return CUSTOM_TREE_REPLACED_VANILLA_FEATURES.contains(String.valueOf(feature));
-	}
-
-	private static String diversifyPlantColor(String hex, Random random, BiomeKind kind) {
-		if (hex == null || !hex.startsWith("#") || hex.length() != 7) return hex;
-		if (kind.category() == BiomeKind.Category.VOLCANIC || kind.category() == BiomeKind.Category.EXOTIC || kind.category() == BiomeKind.Category.CAVE && kind.allowsVeryDarkWater()) {
-			return perturbColor(hex, random, 14);
-		}
-
-		int rgb = Integer.parseInt(hex.substring(1), 16);
-		float[] hsb = java.awt.Color.RGBtoHSB((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, null);
-		int palette = random.nextInt(7);
-		if (palette != 0) {
-			hsb[0] = switch (palette) {
-				case 1 -> 0.18f + random.nextFloat() * 0.08f; // gold / dry grass
-				case 2 -> 0.30f + random.nextFloat() * 0.08f; // vivid green
-				case 3 -> 0.43f + random.nextFloat() * 0.08f; // teal
-				case 4 -> 0.58f + random.nextFloat() * 0.08f; // blue-green
-				case 5 -> 0.78f + random.nextFloat() * 0.08f; // violet
-				default -> 0.02f + random.nextFloat() * 0.08f; // red / autumn
-			};
-			hsb[1] = clamp01(0.35f + random.nextFloat() * 0.40f);
-			hsb[2] = clamp01(Math.max(hsb[2], 0.42f) + (random.nextFloat() - 0.5f) * 0.18f);
-		}
-		return String.format("#%06x", java.awt.Color.HSBtoRGB(hsb[0], hsb[1], hsb[2]) & 0xFFFFFF);
-	}
-
-	private static float clamp01(float v) {
-		return Math.clamp(v, 0.0f, 1.0f);
-	}
-
-	private static String perturbColor(String hex, Random random, int maxDelta) {
-		if (hex == null) return null;
-		if (!hex.startsWith("#") || hex.length() != 7) {
-			// If it’s not in #rrggbb format, just leave it alone
-			return hex;
-		}
-
-		int rgb = Integer.parseInt(hex.substring(1), 16);
-		int r = (rgb >> 16) & 0xFF;
-		int g = (rgb >> 8) & 0xFF;
-		int b = rgb & 0xFF;
-
-		// small random offset in [-maxDelta, +maxDelta]
-		r = clampColor(r + random.nextInt(maxDelta * 2 + 1) - maxDelta);
-		g = clampColor(g + random.nextInt(maxDelta * 2 + 1) - maxDelta);
-		b = clampColor(b + random.nextInt(maxDelta * 2 + 1) - maxDelta);
-
-		return String.format("#%02x%02x%02x", r, g, b);
-	}
-
-	private static int clampColor(int v) {
-		if (v < 0) return 0;
-		return Math.min(v, 255);
-	}
-
-	public static int hex(String hex) {
-		if (hex == null) return 0;
-		hex = hex.replace("#", "");
-		if (hex.length() != 6) {
-			throw new IllegalArgumentException("Invalid hex color: " + hex);
-		}
-		return Integer.parseInt(hex, 16);
-	}
-
-	private static DimensionType generateDimensionTypeJson(
-			TerrainSelection terrain,
-			BiomeTheme theme,
-			ThemeEnvironment environment,
-			float averageTemperature,
-			long seed
-	) {
-		Random random = randomFor(seed, "dimension_type");
-		TerrainShape shape = terrain.shape();
-		boolean enclosed = isEnclosed(shape);
-		boolean skyborne = isSkyborne(shape);
-		boolean voidLike = shape == TerrainShape.VOID || environment.voidLike();
-		boolean infernal = environment.infernal();
-		boolean hot = infernal || environment.hot() || averageTemperature >= 1.25f;
-		boolean cold = environment.frozen() || averageTemperature <= 0.15f;
-
-		boolean hasCeiling = switch (shape) {
-			case CEILING, DUAL_SURFACE, CAVERNOUS, INTERIOR, POCKETED, TUBULAR, CELLULAR -> true;
-			default -> false;
-		};
-		boolean hasSkylight = !enclosed && !(infernal && random.nextFloat() < 0.65f)
-				&& !(voidLike && random.nextFloat() < 0.30f);
-		float ambientLight = ambientLightFor(terrain, environment, random);
-
-		DimensionType type = DimensionType.dimensionType()
-				.hasFixedTime(false)
-				.hasSkylight(hasSkylight)
-				.hasCeiling(hasCeiling)
-				.coordinateScale(coordinateScaleFor(terrain, environment, random))
-				.minY(-64)
-				.height(384)
-				.logicalHeight(384)
-				.infiniburn(infernal ? BlockTags.INFINIBURN_NETHER : BlockTags.INFINIBURN_OVERWORLD)
-				.ambientLight(ambientLight)
-				.monsterSpawnLightUniform(0, enclosed || voidLike ? 11 : 7)
-				.monsterSpawnBlockLightLimit(enclosed || voidLike ? random.nextInt(3) : random.nextInt(2))
-				.skybox(dimensionSkybox(terrain, environment, random))
-				.cardinalLight(infernal || enclosed && random.nextBoolean()
-						? DimensionType.CardinalLightType.NETHER
-						: DimensionType.CardinalLightType.DEFAULT)
-				.timelinesTag(timelineTagFor(hasSkylight, infernal, voidLike))
-				.skyColor(theme.palette().sky())
-				.fogColor(theme.palette().fog())
-				.waterFogColor(theme.palette().water())
-				.cloudColor(cloudColorFor(theme.palette().fog()))
-				.cloudHeight(cloudHeightFor(terrain, skyborne, enclosed, random))
-				.skyLightFactor(hasSkylight ? 1.0f : Math.max(0.15f, ambientLight + 0.15f))
-				.skyLightLevel(hasSkylight ? 1.0f : ambientLight)
-				.waterEvaporates(hot && random.nextFloat() < 0.78f)
-				.fastLava(infernal || random.nextFloat() < 0.08f)
-				.piglinsZombify(!infernal || random.nextFloat() < 0.25f)
-				.snowGolemMelts(hot || (!cold && random.nextFloat() < 0.18f))
-				.creakingActive(voidLike || enclosed && random.nextFloat() < 0.45f)
-				.respawnAnchorWorks(infernal || voidLike && random.nextFloat() < 0.45f)
-				.netherPortalSpawnsPiglins(infernal && random.nextFloat() < 0.75f);
-
-		if (infernal && random.nextFloat() < 0.45f) {
-			type.bedRule(BedRule.DESTROY_ON_USE);
-		} else if (voidLike && random.nextFloat() < 0.25f) {
-			type.bedRule(BedRule.DESTROY_ON_LEAVE);
-		} else {
-			type.bedRule(BedRule.CAN_SLEEP_WHEN_DARK);
-		}
-		return type;
-	}
-
-	private static double coordinateScaleFor(
-			TerrainSelection terrain,
-			ThemeEnvironment environment,
-			Random random
-	) {
-		if (environment.infernal()) {
-			return random.nextFloat() < 0.70f ? 8.0 : pick(random, 4.0, 6.0, 10.0);
-		}
-		if (terrain.shape() == TerrainShape.VOID) {
-			return pick(random, 0.5, 0.75, 1.0, 1.5);
-		}
-		if (isSkyborne(terrain.shape()) || terrain.has(TerrainTrait.ARCHIPELAGIC) || terrain.has(TerrainTrait.OCEANIC)) {
-			return pick(random, 0.75, 1.0, 1.25, 1.5);
-		}
-		if (isEnclosed(terrain.shape()) || terrain.has(TerrainTrait.RIFTED)) {
-			return pick(random, 1.0, 1.25, 1.5, 2.0);
-		}
-		if (terrain.has(TerrainTrait.WARPED)) {
-			return pick(random, 0.5, 1.0, 2.0, 4.0);
-		}
-		return pick(random, 0.75, 1.0, 1.0, 1.25);
-	}
-
-	private static Identifier timelineTagFor(boolean hasSkylight, boolean infernal, boolean voidLike) {
-		if (voidLike) return vanillaId("in_end");
-		if (infernal || !hasSkylight) return vanillaId("in_nether");
-		return vanillaId("in_overworld");
-	}
-
-	private static float ambientLightFor(
-			TerrainSelection terrain,
-			ThemeEnvironment environment,
-			Random random
-	) {
-		float base = switch (terrain.shape()) {
-			case CAVERNOUS, TUBULAR, POCKETED, CELLULAR -> 0.08f;
-			case INTERIOR, DUAL_SURFACE, CEILING -> 0.05f;
-			case VOID, FRAGMENTED -> 0.03f;
-			default -> 0.0f;
-		};
-		if (environment.infernal()) base += 0.12f + random.nextFloat() * 0.08f;
-		if (environment.voidLike()) base += random.nextFloat() * 0.05f;
-		if (environment.luminous()) base += 0.08f + random.nextFloat() * 0.08f;
-		return Math.min(base, 0.35f);
-	}
-
-	private static DimensionType.Skybox dimensionSkybox(
-			TerrainSelection terrain,
-			ThemeEnvironment environment,
-			Random random
-	) {
-		if (isEnclosed(terrain.shape())) {
-			return random.nextFloat() < 0.82f ? DimensionType.Skybox.NONE : DimensionType.Skybox.OVERWORLD;
-		}
-		if (terrain.shape() == TerrainShape.VOID || environment.voidLike()) {
-			return random.nextFloat() < 0.72f ? DimensionType.Skybox.END : DimensionType.Skybox.NONE;
-		}
-		if (environment.infernal() && random.nextFloat() < 0.45f) {
-			return DimensionType.Skybox.NONE;
-		}
-		return DimensionType.Skybox.OVERWORLD;
-	}
-
-	private static float cloudHeightFor(
-			TerrainSelection terrain,
-			boolean skyborne,
-			boolean enclosed,
-			Random random
-	) {
-		if (enclosed) return 32.0f + random.nextFloat() * 48.0f;
-		if (skyborne) return 224.0f + random.nextFloat() * 96.0f;
-		if (terrain.has(TerrainTrait.MOUNTAINOUS)
-				|| terrain.has(TerrainTrait.HIGHLAND)
-				|| terrain.has(TerrainTrait.SPIRED)) {
-			return 224.0f + random.nextFloat() * 64.0f;
-		}
-		if (terrain.has(TerrainTrait.OCEANIC)
-				|| terrain.has(TerrainTrait.ARCHIPELAGIC)
-				|| terrain.has(TerrainTrait.BASINED)) {
-			return 128.0f + random.nextFloat() * 64.0f;
-		}
-		return 160.0f + random.nextFloat() * 96.0f;
-	}
-
-	private static String cloudColorFor(String fogColor) {
-		if (fogColor == null || !fogColor.matches("#[0-9a-fA-F]{6}")) return "#ccffffff";
-		return "#cc" + fogColor.substring(1);
-	}
-
-	private static JsonElement generateDimensionJson(
-			Identifier dimensionTypeId,
-			List<GeneratedBiome> biomes,
-			TerrainSelection terrain,
-			Identifier noiseSettingsRef
-	) {
-		MultiNoise.Builder biomeSource = new MultiNoise.Builder();
-		List<GeneratedBiome> stableBiomes = biomes.stream()
-				.sorted(Comparator.comparing(biome -> biome.id().toString()))
-				.toList();
-
-		for (int index = 0; index < stableBiomes.size(); index++) {
-			GeneratedBiome biome = stableBiomes.get(index);
-			float temperature = clampNoise(
-					temperatureNoise(biome.temperature()) + noiseAxis(index, 0.6180339887f) * 0.11f
-			);
-			float humidity = clampNoise(
-					humidityNoise(biome.humidity()) + noiseAxis(index, 0.4142135624f) * 0.10f
-			);
-			float continentalness = continentalnessFor(biome.kind(), terrain, index);
-			float erosion = noiseAxis(index, 0.2360679775f);
-			float weirdness = noiseAxis(index, 0.1795871402f);
-			Parameter depth = depthFor(biome.kind(), terrain.shape());
-
-			biomeSource.add(
-					biome.id(),
-					new Parameters(
-							Parameter.point(temperature),
-							Parameter.point(humidity),
-							Parameter.point(continentalness),
-							Parameter.point(erosion),
-							depth,
-							Parameter.point(weirdness),
-							0.0f
-					)
-			);
-		}
-
-		Dimension dimension = Dimension.dimension()
-				.type(dimensionTypeId)
-				.noiseGenerator(noiseSettingsRef, biomeSource.build());
-		return Dimension.CODEC.encodeStart(JsonOps.INSTANCE, dimension).getOrThrow();
-	}
-
-	private static Parameter depthFor(BiomeKind kind, TerrainShape shape) {
-		if (isUndergroundBiome(kind)) return Parameter.span(0.35f, 1.0f);
-		if (shape == TerrainShape.CEILING) return Parameter.span(-0.20f, 0.70f);
-		if (isEnclosed(shape)) return Parameter.span(-0.15f, 0.80f);
-		return Parameter.span(-1.0f, 0.35f);
-	}
-
-	private static float continentalnessFor(BiomeKind kind, TerrainSelection terrain, int index) {
-		float center;
-		if (kind.category() == BiomeKind.Category.OCEAN) center = -1.05f;
-		else if (kind.category() == BiomeKind.Category.COAST) center = -0.45f;
-		else if (kind.category() == BiomeKind.Category.FRESHWATER) center = -0.15f;
-		else if (terrain.has(TerrainTrait.OCEANIC)) center = -0.35f;
-		else if (terrain.has(TerrainTrait.ARCHIPELAGIC)) center = -0.10f;
-		else if (terrain.has(TerrainTrait.CONTINENTAL)) center = 0.55f;
-		else center = 0.20f;
-		return clampNoise(center + noiseAxis(index, 0.3247179572f) * 0.42f);
-	}
-
-	private static float temperatureNoise(float temperature) {
-		return clampNoise(-2.0f + ((temperature + 0.7f) / 2.7f) * 4.0f);
-	}
-
-	private static float humidityNoise(float humidity) {
-		return clampNoise(-2.0f + Math.clamp(humidity, 0.0f, 1.0f) * 4.0f);
-	}
-
-	private static float noiseAxis(int index, float irrational) {
-		float fraction = index * irrational;
-		fraction -= (float) Math.floor(fraction);
-		return -2.0f + fraction * 4.0f;
-	}
-
-	private static float clampNoise(float value) {
-		return Math.clamp(value, -2.0f, 2.0f);
 	}
 
 	private static float baseTemperature(BiomeKind kind) {
@@ -946,7 +1402,7 @@ public final class SeededWorldgenBuilder {
 	}
 
 	private static float variedTemperature(BiomeKind kind, Random random) {
-		float spread = kind.temperature() == BiomeKind.Temperature.VARIABLE ? 0.45f : 0.12f;
+		float spread = kind.temperature() == BiomeKind.Temperature.VARIABLE ? 0.45f : 0.14f;
 		return Math.clamp(baseTemperature(kind) + (random.nextFloat() - 0.5f) * spread, -0.7f, 2.0f);
 	}
 
@@ -963,38 +1419,86 @@ public final class SeededWorldgenBuilder {
 	}
 
 	private static float variedHumidity(BiomeKind kind, Random random) {
-		float spread = kind.moisture() == BiomeKind.Moisture.VARIABLE ? 0.32f : 0.10f;
+		float spread = kind.moisture() == BiomeKind.Moisture.VARIABLE ? 0.34f : 0.12f;
 		return Math.clamp(baseHumidity(kind) + (random.nextFloat() - 0.5f) * spread, 0.0f, 1.0f);
 	}
 
-	private static WorldgenBlockState defaultFluidFor() {
-		return WorldgenBlockState.blockState(vanillaId("air"));
+	private static Set<DimensionOres.Mineral> favouredMinerals(TerrainSelection terrain, ThemeEnvironment environment) {
+		Set<DimensionOres.Mineral> favoured = EnumSet.noneOf(DimensionOres.Mineral.class);
+		if (environment.hot()) favoured.add(DimensionOres.Mineral.GOLD);
+		if (environment.infernal()) {
+			favoured.add(DimensionOres.Mineral.REDSTONE);
+			favoured.add(DimensionOres.Mineral.QUARTZ);
+			if (terrain.has(TerrainTrait.RIFTED) || terrain.has(TerrainTrait.CRATERED)
+					|| terrain.shape() == TerrainShape.CAVERNOUS || terrain.shape() == TerrainShape.DUAL_SURFACE) {
+				favoured.add(DimensionOres.Mineral.ANCIENT_DEBRIS);
+			}
+		}
+		if (environment.frozen()) favoured.add(DimensionOres.Mineral.LAPIS);
+		if (environment.abyssal()) favoured.add(DimensionOres.Mineral.DIAMOND);
+		if (environment.luminous()) {
+			favoured.add(DimensionOres.Mineral.COPPER);
+			favoured.add(DimensionOres.Mineral.QUARTZ);
+		}
+		if (terrain.has(TerrainTrait.MOUNTAINOUS) || terrain.has(TerrainTrait.HIGHLAND) || terrain.has(TerrainTrait.SPIRED)) {
+			favoured.add(DimensionOres.Mineral.EMERALD);
+		}
+		return favoured;
+	}
+
+	private static WorldgenBlockState defaultFluidFor(TerrainSelection terrain, ThemeEnvironment environment) {
+		if (!SurfaceRuleGenerator.holdsFluid(terrain.shape()) || environment.voidLike()) {
+			return WorldgenBlockState.blockState(vanillaId("air"));
+		}
+		return WorldgenBlockState.blockState(vanillaId(environment.infernal() ? "lava" : "water"));
 	}
 
 	private static BiomeKind fallbackSurfaceBiome(TerrainSelection terrain, ThemeEnvironment environment) {
-		if (terrain.has(TerrainTrait.OCEANIC))
+		if (terrain.has(TerrainTrait.OCEANIC)) {
 			return environment.frozen() ? BiomeKind.FROZEN_OCEAN : BiomeKind.TEMPERATE_OCEAN;
+		}
 		if (terrain.has(TerrainTrait.ARCHIPELAGIC)) return BiomeKind.BEACH;
 		if (terrain.has(TerrainTrait.DUNED)) return BiomeKind.SAND_DESERT;
 		if (terrain.has(TerrainTrait.BASINED)) return BiomeKind.MARSH;
 		if (terrain.has(TerrainTrait.RIFTED)) return BiomeKind.STONY_BARRENS;
-		if (terrain.shape() == TerrainShape.VOID || terrain.shape() == TerrainShape.FRAGMENTED)
-			return BiomeKind.ASTRAL_MEADOW;
+		if (terrain.shape() == TerrainShape.VOID || terrain.shape() == TerrainShape.FRAGMENTED) return BiomeKind.ASTRAL_MEADOW;
 		if (terrain.shape() == TerrainShape.FLOATING_ISLANDS) return BiomeKind.MEADOW;
+		if (terrain.shape() == TerrainShape.LUNAR || terrain.shape() == TerrainShape.PLANETOIDS) return BiomeKind.LUNAR_REGOLITH;
+		if (terrain.shape() == TerrainShape.GLACIAL) return BiomeKind.GLACIER;
+		if (terrain.shape() == TerrainShape.DRAINED_OCEAN) return BiomeKind.DRY_SEABED;
+		if (terrain.shape() == TerrainShape.SUBMERGED) return BiomeKind.TEMPERATE_OCEAN;
 		return environment.frozen() ? BiomeKind.TUNDRA : BiomeKind.PLAINS;
 	}
 
 	private static boolean requiresOpenSurfaceBiome(TerrainShape shape) {
 		return switch (shape) {
 			case SURFACE, CEILING, DUAL_SURFACE, FLOATING_ISLANDS, FRAGMENTED,
-			     LAYERED, ISOLATED_LAYERS, COLUMNAR -> true;
+			     LAYERED, ISOLATED_LAYERS, COLUMNAR, SINKHOLE, PLANETOIDS, CLOUD_SEA, DRAINED_OCEAN,
+			     GLACIAL, MEGAFLORA, SUBMERGED, LUNAR, MIRROR, RINGWORLD -> true;
 			default -> false;
 		};
 	}
 
 	private static boolean supportsSurfaceCanyons(TerrainShape shape) {
 		return switch (shape) {
-			case SURFACE, DUAL_SURFACE, LAYERED, ISOLATED_LAYERS, INTERIOR -> true;
+			case SURFACE, DUAL_SURFACE, LAYERED, ISOLATED_LAYERS, INTERIOR,
+			     SINKHOLE, GLACIAL, MEGAFLORA, MIRROR, DRAINED_OCEAN, LUNAR -> true;
+			default -> false;
+		};
+	}
+
+	/** Surface worlds with Overworld-style seas, coasts and rivers to give biome niches to. */
+	private static boolean hasOverworldWaters(TerrainShape shape) {
+		return switch (shape) {
+			case SURFACE, GLACIAL, MEGAFLORA, MIRROR, CLOUD_SEA -> true;
+			default -> false;
+		};
+	}
+
+	/** Newer surface worlds with a real underground below their surface, worth cave biomes. */
+	private static boolean hasDeepUnderground(TerrainShape shape) {
+		return switch (shape) {
+			case SINKHOLE, GLACIAL, MEGAFLORA, MIRROR, DRAINED_OCEAN, LUNAR, SUBMERGED -> true;
 			default -> false;
 		};
 	}
@@ -1013,16 +1517,16 @@ public final class SeededWorldgenBuilder {
 		};
 	}
 
-	private static boolean isEnclosed(TerrainShape shape) {
+	static boolean isEnclosed(TerrainShape shape) {
 		return switch (shape) {
-			case CAVERNOUS, INTERIOR, POCKETED, TUBULAR, CELLULAR -> true;
+			case CAVERNOUS, INTERIOR, POCKETED, TUBULAR, CELLULAR, MEGASTRUCTURE -> true;
 			default -> false;
 		};
 	}
 
-	private static boolean isSkyborne(TerrainShape shape) {
+	static boolean isSkyborne(TerrainShape shape) {
 		return switch (shape) {
-			case FLOATING_ISLANDS, FRAGMENTED, COLUMNAR, VOID -> true;
+			case FLOATING_ISLANDS, FRAGMENTED, COLUMNAR, VOID, PLANETOIDS, RINGWORLD -> true;
 			default -> false;
 		};
 	}
@@ -1036,7 +1540,6 @@ public final class SeededWorldgenBuilder {
 			CivilizationSystem.History history
 	) {
 		if (history == null) return;
-
 		JsonObject root = new JsonObject();
 		root.addProperty("dimension", MOD_ID + ":" + dimensionPath);
 		root.addProperty("name", dimensionName);
@@ -1070,56 +1573,8 @@ public final class SeededWorldgenBuilder {
 		pack.addResource(PackType.SERVER_DATA, id, root.toString().getBytes(StandardCharsets.UTF_8));
 	}
 
-	/**
-	 * Temporary boundary adapter for systems that still accept TerrainProfile.
-	 */
-	private static TerrainProfile legacyProfileFor(TerrainSelection terrain, ThemeEnvironment environment) {
-		if (environment.infernal()) return TerrainProfile.INFERNAL;
-		if (terrain.shape() == TerrainShape.VOID) return TerrainProfile.VOID;
-		if (environment.abyssal()) return TerrainProfile.ABYSSAL;
-		if (terrain.shape() == TerrainShape.CAVERNOUS
-				|| terrain.shape() == TerrainShape.POCKETED
-				|| terrain.shape() == TerrainShape.TUBULAR
-				|| terrain.shape() == TerrainShape.CELLULAR) return TerrainProfile.CAVERNS;
-		if (terrain.shape() == TerrainShape.FLOATING_ISLANDS) return TerrainProfile.SKYLANDS;
-		if (terrain.has(TerrainTrait.OCEANIC)) return TerrainProfile.OCEANIC;
-		if (terrain.has(TerrainTrait.ARCHIPELAGIC)) return TerrainProfile.ARCHIPELAGO;
-		if (terrain.has(TerrainTrait.MOUNTAINOUS)) return TerrainProfile.MOUNTAINS;
-		if (terrain.has(TerrainTrait.HIGHLAND)) return TerrainProfile.HIGHLANDS;
-		if (terrain.has(TerrainTrait.DUNED)) return TerrainProfile.DUNES;
-		if (terrain.has(TerrainTrait.SPIRED)) return TerrainProfile.SPIRES;
-		if (terrain.has(TerrainTrait.CANYONED)) return TerrainProfile.CANYONS;
-		if (terrain.has(TerrainTrait.PLATEAUED)) return TerrainProfile.PLATEAUS;
-		if (terrain.has(TerrainTrait.BASINED)) return TerrainProfile.BASINS;
-		if (terrain.has(TerrainTrait.RIFTED)) return TerrainProfile.RIFTS;
-		if (terrain.has(TerrainTrait.CRATERED)) return TerrainProfile.CRATERED;
-		if (terrain.has(TerrainTrait.STRATIFIED)) return TerrainProfile.STRATA;
-		if (terrain.has(TerrainTrait.WARPED)) return TerrainProfile.CHAOTIC;
-		if (terrain.has(TerrainTrait.FLAT)) return TerrainProfile.PLAINS;
-		return TerrainProfile.NORMAL;
-	}
-
-	private static Random randomFor(long seed, String channel) {
-		long value = seed ^ Integer.toUnsignedLong(channel.hashCode()) * 0x9E3779B97F4A7C15L;
-		value ^= value >>> 30;
-		value *= 0xBF58476D1CE4E5B9L;
-		value ^= value >>> 27;
-		value *= 0x94D049BB133111EBL;
-		value ^= value >>> 31;
-		return new Random(value);
-	}
-
 	private static String stableToken(long seed) {
-		return Long.toUnsignedString(randomFor(seed, "resource_token").nextLong(), 36);
-	}
-
-	private static int randomBetween(Random random, int minInclusive, int maxInclusive) {
-		if (minInclusive >= maxInclusive) return minInclusive;
-		return minInclusive + random.nextInt(maxInclusive - minInclusive + 1);
-	}
-
-	private static double pick(Random random, double... values) {
-		return values[random.nextInt(values.length)];
+		return Long.toUnsignedString(channelRandom(seed, "resource_token").nextLong(), 36);
 	}
 
 	private static String slugify(String raw) {
@@ -1136,7 +1591,7 @@ public final class SeededWorldgenBuilder {
 				builder.append(character);
 				lastUnderscore = false;
 			} else if (character == '\'') {
-				// possessives collapse instead of splitting: "Vaeldor's" -> "vaeldors"
+				// possessives collapse
 			} else if (!lastUnderscore && !builder.isEmpty()) {
 				builder.append('_');
 				lastUnderscore = true;
@@ -1148,68 +1603,25 @@ public final class SeededWorldgenBuilder {
 		return builder.toString();
 	}
 
-	private record NamedId(String name, Identifier id) {
+	private enum BiomeRole {
+		CORE_LAND, ACCENT_LAND, OCEAN, COAST, RIVER, PEAK, CAVE
 	}
+
+	private enum VerticalBand {
+		SURFACE, LOWER_DECK, MIDDLE_DECK, UPPER_DECK, UNDERGROUND
+	}
+
+	private record BiomeSlot(BiomeKind kind, BiomeRole role, VerticalBand band) {}
+
+	private record NamedId(String name, Identifier id) {}
 
 	private record GeneratedBiome(
 			Identifier id,
 			String name,
 			BiomeKind kind,
+			BiomeRole role,
+			VerticalBand band,
 			float temperature,
 			float humidity
-	) {
-	}
-
-	private record BiomeVisual(String fogColor, String skyColor, String waterColor,
-	                           String grassColor, String dryFoliageColor, boolean hasPrecipitation) {
-	}
-
-	private record ThemeEnvironment(
-			boolean infernal,
-			boolean voidLike,
-			boolean abyssal,
-			boolean aquatic,
-			boolean frozen,
-			boolean hot,
-			boolean luminous
-	) {
-		static ThemeEnvironment from(BiomeTheme theme) {
-			List<BiomeKind> biomes = theme.allBiomes();
-			int total = Math.max(1, biomes.size());
-			int volcanic = 0;
-			int aquatic = 0;
-			int frozen = 0;
-			int hot = 0;
-			boolean voidLike = false;
-			boolean abyssal = false;
-			boolean luminous = false;
-
-			for (BiomeKind kind : biomes) {
-				if (kind.category() == BiomeKind.Category.VOLCANIC) volcanic++;
-				if (kind.aquatic()) aquatic++;
-				if (kind.temperature() == BiomeKind.Temperature.FROZEN
-						|| kind.temperature() == BiomeKind.Temperature.COLD) frozen++;
-				if (kind.temperature() == BiomeKind.Temperature.HOT
-						|| kind.temperature() == BiomeKind.Temperature.SEARING) hot++;
-				voidLike |= kind == BiomeKind.VOID_WASTES
-						|| kind == BiomeKind.OBSIDIAN_FIELDS
-						|| kind == BiomeKind.CHORUS_WASTES;
-				abyssal |= kind == BiomeKind.ABYSSAL_SEA || kind == BiomeKind.BRINE_SEA;
-				luminous |= kind == BiomeKind.LUMINOUS_FOREST
-						|| kind == BiomeKind.CRYSTAL_GARDEN
-						|| kind == BiomeKind.CRYSTAL_CAVES
-						|| kind == BiomeKind.GEODE_GARDEN;
-			}
-
-			return new ThemeEnvironment(
-					volcanic * 2 >= total || biomes.contains(BiomeKind.EMBER_WASTES),
-					voidLike,
-					abyssal,
-					aquatic * 2 >= total,
-					frozen * 2 >= total,
-					hot * 2 >= total,
-					luminous
-			);
-		}
-	}
+	) {}
 }

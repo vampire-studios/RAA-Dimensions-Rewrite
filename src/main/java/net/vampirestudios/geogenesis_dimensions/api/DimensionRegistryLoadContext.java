@@ -2,8 +2,8 @@ package net.vampirestudios.geogenesis_dimensions.api;
 
 import com.google.gson.JsonElement;
 import com.mojang.serialization.DataResult;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.core.Registry;
-import net.minecraft.resources.RegistryOps;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.dimension.LevelStem;
@@ -21,7 +21,7 @@ import java.util.stream.Stream;
  */
 public interface DimensionRegistryLoadContext {
 
-    RegistryOps.RegistryInfoLookup registryInfoLookup();
+    HolderGetter.Provider registryInfoLookup();
 
     Registry<LevelStem> stemRegistry();
 

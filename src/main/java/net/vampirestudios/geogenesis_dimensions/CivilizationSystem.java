@@ -10,6 +10,11 @@ import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
 
+import static net.vampirestudios.geogenesis_dimensions.SeedMixer.channelRandom;
+import static net.vampirestudios.geogenesis_dimensions.WorldgenMath.chance;
+import static net.vampirestudios.geogenesis_dimensions.WorldgenMath.clamp;
+import static net.vampirestudios.geogenesis_dimensions.WorldgenMath.randomFloat;
+
 /**
  * Deterministic civilization simulation for the dimensions generated in one world.
  *
@@ -41,17 +46,25 @@ public final class CivilizationSystem {
 			"kal", "kald", "jald", "myndyn", "pen", "nor", "ael", "aer", "alba", "am", "an", "bar", "bel",
 			"bryn", "caer", "dal", "eber", "el", "fen", "hal", "har", "il", "isk", "jor", "kaer", "kel",
 			"lin", "marn", "mer", "nal", "or", "os", "quin", "ral", "ren", "sarn", "sel", "tor", "ul",
-			"val", "wyn", "yth", "zan"
+			"val", "wyn", "yth", "zan",
+			"aldr", "ar", "ash", "bal", "ber", "bran", "brek", "cal", "car", "corm", "dahl", "dar",
+			"eld", "er", "farn", "gal", "gorn", "grim", "harn", "hel", "ir", "is", "karn", "kor",
+			"lor", "mal", "mor", "nar", "nord", "ol", "orv", "pyr", "rav", "rhon", "sol", "storn",
+			"tal", "tarn", "tham", "thor", "tir", "vael", "var", "vel", "vorn", "wyr", "zel"
 	};
 
 	private static final String[] CIV_SUFFIXES = {
 			"landia", "umbria", "land", "bury", "bex", "bal", "carden", "caster", "combe", "cul", "dale", "din",
 			"dol", "field", "gard", "fell", "ham", "em", "howe", "lyng", "edra", "nor", "stead", "strath", "rigg",
 			"tun", "ton", "weald", "wold", "wick", "worth", "warth", "werth", "egar", "ster", "pol", "erro",
-			"ruan", "ance", "em", "which", "bourne", "bern", "barne", "ardine", "keth", "eld", "way",
+			"ruan", "ance", "which", "bourne", "bern", "barne", "ardine", "keth", "eld", "way",
 			"acre", "ara", "avar", "bridge", "brook", "burg", "cliff", "crown", "dell", "dor", "drim",
 			"fall", "fold", "gate", "garth", "grove", "haven", "hold", "holm", "hurst", "keep", "mere",
-			"moor", "reach", "ryn", "shade", "shire", "spire", "thal", "thar", "vale", "vard", "watch"
+			"moor", "reach", "ryn", "shade", "shire", "spire", "thal", "thar", "vale", "vard", "watch",
+			"alor", "anor", "arch", "ath", "barrow", "beck", "bend", "bluff", "cairn", "crest", "croft",
+			"den", "dros", "dun", "eth", "firth", "ford", "glen", "hall", "heath", "heim", "hollow",
+			"isle", "kirk", "knoll", "ley", "mark", "march", "mont", "ness", "ora", "port", "ridge",
+			"rock", "seth", "shaw", "shore", "side", "sound", "thorn", "tor", "vane", "ward", "well", "wyn"
 	};
 
 	private CivilizationSystem() {
@@ -143,6 +156,43 @@ public final class CivilizationSystem {
 			return hasFlag(FROZEN);
 		}
 
+		public boolean isCorrupted() {
+			return hasFlag(CORRUPTED);
+		}
+
+		public boolean isTectonic() {
+			return hasFlag(TECTONIC);
+		}
+
+		public boolean isLucid() {
+			return hasFlag(LUCID);
+		}
+
+		public boolean isSpaceLike() {
+			return hasFlag(SPACE_LIKE);
+		}
+
+		/**
+		 * Effective civilization tech tier (1..5) for structure selection: uses the home
+		 * civilization's tech level when present, or derives a deterministic colonial tier
+		 * (2..4) from the strongest external influence when this dimension was colonized.
+		 */
+		public int effectiveTechLevel() {
+			if (homeCivilizationTechLevel > 0) {
+				return homeCivilizationTechLevel;
+			}
+			if (influences.isEmpty()) {
+				return 0;
+			}
+			double maxInfluence = influences.values().stream()
+					.mapToDouble(Double::doubleValue)
+					.max()
+					.orElse(0.0);
+			if (maxInfluence >= 0.78) return 4;
+			if (maxInfluence >= 0.45) return 3;
+			return 2;
+		}
+
 		public boolean hasCivilizationInfluence() {
 			return !influences.isEmpty();
 		}
@@ -174,8 +224,8 @@ public final class CivilizationSystem {
 			this.seed = plan.seed();
 			this.terrain = plan.terrain();
 
-			Random environmentRandom = randomFor(worldSeed ^ seed, "environment");
-			Random positionRandom = randomFor(worldSeed ^ seed, "position");
+			Random environmentRandom = channelRandom(worldSeed ^ seed, "environment");
+			Random positionRandom = channelRandom(worldSeed ^ seed, "position");
 
 			float temperatureVariation = randomFloat(environmentRandom, -0.18f, 0.18f);
 			if (terrain.has(TerrainTrait.WARPED)) {
@@ -319,11 +369,11 @@ public final class CivilizationSystem {
 			dimensions.add(new ProtoDimension(worldSeed, plan));
 		}
 
-		Random civilizationRandom = randomFor(worldSeed ^ SIMULATION_SALT, "civilizations");
+		Random civilizationRandom = channelRandom(worldSeed ^ SIMULATION_SALT, "civilizations");
 		List<Civilization> civilizations = generateCivilizations(civilizationRandom, dimensions);
 
 		for (Civilization civilization : civilizations) {
-			civilization.simulate(randomFor(worldSeed ^ civilization.home.seed, "civilization:" + civilization.name));
+			civilization.simulate(channelRandom(worldSeed ^ civilization.home.seed, "civilization:" + civilization.name));
 		}
 
 		spreadInfluence(worldSeed, dimensions, civilizations);
@@ -404,7 +454,7 @@ public final class CivilizationSystem {
 		for (Civilization civilization : civilizations) {
 			if (!civilization.established() || civilization.techLevel == 0) continue;
 
-			Random random = randomFor(
+			Random random = channelRandom(
 					worldSeed ^ civilization.home.seed,
 					"influence:" + civilization.name
 			);
@@ -548,6 +598,12 @@ public final class CivilizationSystem {
 			case CEILING, CAVERNOUS, INTERIOR, POCKETED, TUBULAR, CELLULAR -> -0.08f;
 			case FLOATING_ISLANDS, FRAGMENTED, COLUMNAR -> -0.18f;
 			case VOID -> -0.30f;
+			case SINKHOLE, MEGAFLORA, MIRROR, RINGWORLD -> 0.02f;
+			case SUBMERGED, DRAINED_OCEAN -> 0.08f;
+			case CLOUD_SEA -> -0.10f;
+			case MEGASTRUCTURE -> 0.0f;
+			case GLACIAL -> -0.55f;
+			case LUNAR, PLANETOIDS -> -0.35f;
 		};
 
 		if (terrain.has(TerrainTrait.DUNED)) temperature += 0.45f;
@@ -591,6 +647,13 @@ public final class CivilizationSystem {
 			case CAVERNOUS, POCKETED, TUBULAR, COLUMNAR -> 0.46;
 			case FRAGMENTED, CELLULAR -> 0.36;
 			case VOID -> 0.10;
+			case SINKHOLE, MEGAFLORA, MIRROR -> 0.68;
+			case RINGWORLD, CLOUD_SEA -> 0.56;
+			case GLACIAL, DRAINED_OCEAN -> 0.40;
+			// Something built the halls; whoever lives there now is another matter
+			case MEGASTRUCTURE -> 0.48;
+			case SUBMERGED -> 0.24;
+			case LUNAR, PLANETOIDS -> 0.14;
 		};
 
 		if (terrain.has(TerrainTrait.FLAT)) habitability += 0.09;
@@ -644,7 +707,7 @@ public final class CivilizationSystem {
 
 	private static boolean isSpaceLike(TerrainSelection terrain) {
 		return switch (terrain.shape()) {
-			case VOID, FLOATING_ISLANDS, FRAGMENTED, COLUMNAR -> true;
+			case VOID, FLOATING_ISLANDS, FRAGMENTED, COLUMNAR, LUNAR, PLANETOIDS, RINGWORLD -> true;
 			default -> false;
 		};
 	}
@@ -668,20 +731,34 @@ public final class CivilizationSystem {
 
 	private static String combine(String a, String b) {
 		if (a.isEmpty() || b.isEmpty()) return a + b;
+		if (a.endsWith(b) || b.startsWith(a)) {
+			return a.length() >= b.length() ? a : b;
+		}
+
+		for (int overlap = Math.min(2, Math.min(a.length(), b.length()) - 1); overlap > 0; overlap--) {
+			if (a.endsWith(b.substring(0, overlap))) {
+				b = b.substring(overlap);
+				break;
+			}
+		}
+		if (b.isEmpty()) return a;
 
 		char aEnd = a.charAt(a.length() - 1);
 		char bStart = b.charAt(0);
-
-		if (aEnd == bStart) {
-			b = b.substring(1);
-			if (b.isEmpty()) return a;
-			bStart = b.charAt(0);
-		}
-
 		if (isConsonant(aEnd) && isConsonant(bStart)) {
-			return a + (aEnd == 'd' ? 'o' : 'u') + b;
+			return a + linkingVowel(aEnd) + b;
 		}
 		return a + b;
+	}
+
+	private static char linkingVowel(char prev) {
+		return switch (Character.toLowerCase(prev)) {
+			case 'b', 'd', 'p' -> 'o';
+			case 'k', 'g', 'q', 'c' -> 'a';
+			case 'l', 'r', 'n', 'm' -> 'e';
+			case 't', 's', 'x', 'z' -> 'i';
+			default -> 'a';
+		};
 	}
 
 	private static boolean isConsonant(char ch) {
@@ -696,41 +773,7 @@ public final class CivilizationSystem {
 		return Character.toUpperCase(text.charAt(0)) + text.substring(1);
 	}
 
-	private static Random randomFor(long seed, String channel) {
-		long value = seed
-				^ Integer.toUnsignedLong(channel.hashCode())
-				* 0x9E3779B97F4A7C15L;
-
-		value ^= value >>> 30;
-		value *= 0xBF58476D1CE4E5B9L;
-		value ^= value >>> 27;
-		value *= 0x94D049BB133111EBL;
-		value ^= value >>> 31;
-
-		return new Random(value);
-	}
-
-	private static boolean chance(Random random, int bound) {
-		return random.nextInt(bound) == 0;
-	}
-
-	private static float randomFloat(Random random, float min, float max) {
-		return min + random.nextFloat() * (max - min);
-	}
-
 	private static double distance(double x1, double y1, double x2, double y2) {
 		return Math.hypot(x2 - x1, y2 - y1);
-	}
-
-	private static int clamp(int value, int min, int max) {
-		return Math.max(min, Math.min(max, value));
-	}
-
-	private static float clamp(float value, float min, float max) {
-		return Math.max(min, Math.min(max, value));
-	}
-
-	private static double clamp(double value, double min, double max) {
-		return Math.max(min, Math.min(max, value));
 	}
 }

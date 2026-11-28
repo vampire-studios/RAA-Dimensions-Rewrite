@@ -119,5 +119,70 @@ public enum TerrainShape {
 	 * <p>Any terrain is limited to sparse islands, formations, structures,
 	 * or other explicitly generated content.</p>
 	 */
-	VOID
+	VOID,
+
+	/**
+	 * A conventional surface pierced by huge round shafts that drop into a
+	 * vast flooded cavern layer far below.
+	 */
+	SINKHOLE,
+
+	/**
+	 * Small round worlds scattered through open space, each with its own
+	 * curved surface and underside.
+	 */
+	PLANETOIDS,
+
+	/**
+	 * A walkable sea of solid cloud at mid height, with peaks breaking
+	 * through it and a dim lowland far below.
+	 */
+	CLOUD_SEA,
+
+	/**
+	 * A dried-out ocean floor: deep basins, trenches and old shorelines with
+	 * only salty pools left at the very bottom.
+	 */
+	DRAINED_OCEAN,
+
+	/**
+	 * Land buried under thick ice sheets split by deep crevasses, with
+	 * meltwater valleys below the ice line.
+	 */
+	GLACIAL,
+
+	/**
+	 * Terrain dominated by colossal stalks or trunks whose canopies form a
+	 * second, walkable surface high above the ground.
+	 */
+	MEGAFLORA,
+
+	/**
+	 * A world drowned almost to the top: the sea covers everything but the
+	 * highest peaks.
+	 */
+	SUBMERGED,
+
+	/**
+	 * An airless, waterless cratered surface with low gravity.
+	 */
+	LUNAR,
+
+	/**
+	 * The Overworld's own landscape, rebuilt in this dimension's materials
+	 * and biomes.
+	 */
+	MIRROR,
+
+	/**
+	 * A built world: an endless grid of rooms, halls and stairwells stacked
+	 * floor upon floor, lit by panels in the ceilings.
+	 */
+	MEGASTRUCTURE,
+
+	/**
+	 * Concentric rings of land around a central disc, separated by void and
+	 * walled at their edges, joined by long straight spokes.
+	 */
+	RINGWORLD
 }

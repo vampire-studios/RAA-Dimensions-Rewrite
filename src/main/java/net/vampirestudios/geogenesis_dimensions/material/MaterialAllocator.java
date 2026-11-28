@@ -21,7 +21,7 @@ import net.vampirestudios.packwright.data.predicate.BlockPredicate;
 import net.vampirestudios.packwright.data.loot.Entry;
 import net.vampirestudios.packwright.data.loot.LootFunction;
 import net.vampirestudios.packwright.data.loot.LootTable;
-import net.vampirestudios.packwright.data.loot.providers.number.NumberProvider;
+import net.vampirestudios.packwright.data.loot.providers.number.ContextIntProvider;
 import net.vampirestudios.packwright.data.loot.Pool;
 import net.vampirestudios.packwright.data.recipe.Ingredient;
 import net.vampirestudios.packwright.data.recipe.Ingredients;
@@ -247,7 +247,7 @@ public final class MaterialAllocator {
 	                              int idx, MaterialColors.DimensionPalette palette, int ordinal, int count) {
 		int color = MaterialColors.stoneColor(r, palette, ordinal, count);
 		MaterialColorTable.putStone(idx, color);
-		String name = MaterialNames.claimModelName(r, MaterialNames.Family.STONE);
+		String name = MaterialNames.claimModelName(r, MaterialNames.Family.STONE, color);
 		String display = MaterialNames.displayName(name);
 		STONE_MODEL_NAMES.put(idx, name);
 		STONE_DISPLAY_NAMES.put(idx, display);
@@ -283,7 +283,7 @@ public final class MaterialAllocator {
 		int color = MaterialColors.woodColor(r, palette, ordinal, count);
 		int bark = MaterialColors.barkColor(r, palette, ordinal, count);
 		MaterialColorTable.putWood(idx, color, bark);
-		String name = MaterialNames.claimModelName(r, MaterialNames.Family.WOOD);
+		String name = MaterialNames.claimModelName(r, MaterialNames.Family.WOOD, color);
 		String display = MaterialNames.displayName(name);
 		WOOD_MODEL_NAMES.put(idx, name);
 		WOOD_DISPLAY_NAMES.put(idx, display);
@@ -604,7 +604,7 @@ public final class MaterialAllocator {
 	private static LootTable slabLoot(Identifier blockId) {
 		return LootTable.block().pool(Pool.of().rolls(1)
 				.entry(Entry.item(blockId)
-						.function(LootFunction.setCount(NumberProvider.constant(2))
+						.function(LootFunction.setCount(ContextIntProvider.constant(2))
 								.condition(Condition.matchBlock(BlockPredicate.of().blocks(blockId).state("type", "double"))))
 						.condition(Condition.survivesExplosion())));
 	}
@@ -639,7 +639,7 @@ public final class MaterialAllocator {
 								.condition(Condition.tableBonus(Identifier.withDefaultNamespace("fortune"),
 										0.02F, 0.022222223F, 0.025F, 0.033333335F, 0.1F))
 								.function(LootFunction.sequence(
-										LootFunction.setCount(NumberProvider.uniform(1, 2)),
+										LootFunction.setCount(ContextIntProvider.uniform(1, 2)),
 										LootFunction.explosionDecay()))))
 				.randomSequence(lootTableId(blockId));
 	}
@@ -1021,10 +1021,15 @@ public final class MaterialAllocator {
 		tagItem("walls", stoneWall, stoneBrickWall, polishedWall);
 		tagItem("stairs", stoneStairs, polishedStairs);
 		tagItem("slabs", stoneSlab, polishedSlab);
+		tagItem("stone_tool_materials", stone);
+		tagItem("stone_crafting_materials", stone);
 
 		tagBlock("walls", stoneWall, stoneBrickWall, polishedWall);
 		tagBlock("stairs", stoneStairs, polishedStairs);
 		tagBlock("slabs", stoneSlab, polishedSlab);
+		// Vanilla ores, moss, dripstone, sculk and geodes only generate in stone with these tags.
+		tagBlock("stone_ore_replaceables", stone);
+		tagBlock("base_stone_overworld", stone);
 		tagBlock("mineable/pickaxe", stone, stoneWall, stoneBricks, stoneStairs, stoneSlab,
 				stoneBrickWall, polished, polishedStairs, polishedSlab, polishedWall, chiseled, tiles);
 		tagBlock("needs_stone_tool", stone, stoneWall, stoneBricks, stoneStairs, stoneSlab,
@@ -1115,14 +1120,24 @@ public final class MaterialAllocator {
 	// ---------------------------------------------------------------------
 
 	private static void addStoneRecipes(RuntimeResourcePack pack, String name) {
+		// Conflict-free crafting progression matching vanilla deepslate / tuff:
+		// STONE (2x2) -> POLISHED_STONE (2x2) -> STONE_BRICKS (2x2) -> STONE_TILES
 		addShapedRecipe(pack, recipeId(MaterialShape.STONE_WALL, name),
 				List.of("###", "###"),
 				Map.of("#", shapeIngredient(MaterialShape.STONE, name)),
 				shapeResult(MaterialShape.STONE_WALL, name, 6));
-		addShapedRecipe(pack, recipeId(MaterialShape.STONE_BRICKS, name) + "_from_stone",
+		addShapedRecipe(pack, recipeId(MaterialShape.POLISHED_STONE, name) + "_from_stone",
 				List.of("##", "##"),
 				Map.of("#", shapeIngredient(MaterialShape.STONE, name)),
+				shapeResult(MaterialShape.POLISHED_STONE, name, 4));
+		addShapedRecipe(pack, recipeId(MaterialShape.STONE_BRICKS, name) + "_from_polished",
+				List.of("##", "##"),
+				Map.of("#", shapeIngredient(MaterialShape.POLISHED_STONE, name)),
 				shapeResult(MaterialShape.STONE_BRICKS, name, 4));
+		addShapedRecipe(pack, recipeId(MaterialShape.STONE_TILES, name) + "_from_bricks",
+				List.of("##", "##"),
+				Map.of("#", shapeIngredient(MaterialShape.STONE_BRICKS, name)),
+				shapeResult(MaterialShape.STONE_TILES, name, 4));
 		addShapedRecipe(pack, recipeId(MaterialShape.STONE_STAIRS, name),
 				List.of("#  ", "## ", "###"),
 				Map.of("#", shapeIngredient(MaterialShape.STONE_BRICKS, name)),
@@ -1135,10 +1150,6 @@ public final class MaterialAllocator {
 				List.of("###", "###"),
 				Map.of("#", shapeIngredient(MaterialShape.STONE_BRICKS, name)),
 				shapeResult(MaterialShape.STONE_BRICK_WALL, name, 6));
-		addShapedRecipe(pack, recipeId(MaterialShape.POLISHED_STONE, name) + "_from_stone",
-				List.of("##", "##"),
-				Map.of("#", shapeIngredient(MaterialShape.STONE, name)),
-				shapeResult(MaterialShape.POLISHED_STONE, name, 4));
 		addShapedRecipe(pack, recipeId(MaterialShape.POLISHED_STONE_STAIRS, name),
 				List.of("#  ", "## ", "###"),
 				Map.of("#", shapeIngredient(MaterialShape.POLISHED_STONE, name)),
@@ -1155,10 +1166,45 @@ public final class MaterialAllocator {
 				List.of("#", "#"),
 				Map.of("#", shapeIngredient(MaterialShape.STONE_SLAB, name)),
 				shapeResult(MaterialShape.CHISELED_STONE, name, 1));
-		addShapedRecipe(pack, recipeId(MaterialShape.STONE_TILES, name) + "_from_polished",
-				List.of("##", "##"),
-				Map.of("#", shapeIngredient(MaterialShape.POLISHED_STONE, name)),
-				shapeResult(MaterialShape.STONE_TILES, name, 4));
+
+		// Stonecutting recipes from raw STONE -> all derived shapes
+		addStonecutting(pack, name, MaterialShape.STONE, MaterialShape.STONE_WALL, 1);
+		addStonecutting(pack, name, MaterialShape.STONE, MaterialShape.POLISHED_STONE, 1);
+		addStonecutting(pack, name, MaterialShape.STONE, MaterialShape.POLISHED_STONE_STAIRS, 1);
+		addStonecutting(pack, name, MaterialShape.STONE, MaterialShape.POLISHED_STONE_SLAB, 2);
+		addStonecutting(pack, name, MaterialShape.STONE, MaterialShape.POLISHED_STONE_WALL, 1);
+		addStonecutting(pack, name, MaterialShape.STONE, MaterialShape.STONE_BRICKS, 1);
+		addStonecutting(pack, name, MaterialShape.STONE, MaterialShape.STONE_STAIRS, 1);
+		addStonecutting(pack, name, MaterialShape.STONE, MaterialShape.STONE_SLAB, 2);
+		addStonecutting(pack, name, MaterialShape.STONE, MaterialShape.STONE_BRICK_WALL, 1);
+		addStonecutting(pack, name, MaterialShape.STONE, MaterialShape.CHISELED_STONE, 1);
+		addStonecutting(pack, name, MaterialShape.STONE, MaterialShape.STONE_TILES, 1);
+
+		// Stonecutting recipes from POLISHED_STONE -> polished trims, bricks, chiseled, tiles
+		addStonecutting(pack, name, MaterialShape.POLISHED_STONE, MaterialShape.POLISHED_STONE_STAIRS, 1);
+		addStonecutting(pack, name, MaterialShape.POLISHED_STONE, MaterialShape.POLISHED_STONE_SLAB, 2);
+		addStonecutting(pack, name, MaterialShape.POLISHED_STONE, MaterialShape.POLISHED_STONE_WALL, 1);
+		addStonecutting(pack, name, MaterialShape.POLISHED_STONE, MaterialShape.STONE_BRICKS, 1);
+		addStonecutting(pack, name, MaterialShape.POLISHED_STONE, MaterialShape.STONE_STAIRS, 1);
+		addStonecutting(pack, name, MaterialShape.POLISHED_STONE, MaterialShape.STONE_SLAB, 2);
+		addStonecutting(pack, name, MaterialShape.POLISHED_STONE, MaterialShape.STONE_BRICK_WALL, 1);
+		addStonecutting(pack, name, MaterialShape.POLISHED_STONE, MaterialShape.CHISELED_STONE, 1);
+		addStonecutting(pack, name, MaterialShape.POLISHED_STONE, MaterialShape.STONE_TILES, 1);
+
+		// Stonecutting recipes from STONE_BRICKS -> brick trims, chiseled, tiles
+		addStonecutting(pack, name, MaterialShape.STONE_BRICKS, MaterialShape.STONE_STAIRS, 1);
+		addStonecutting(pack, name, MaterialShape.STONE_BRICKS, MaterialShape.STONE_SLAB, 2);
+		addStonecutting(pack, name, MaterialShape.STONE_BRICKS, MaterialShape.STONE_BRICK_WALL, 1);
+		addStonecutting(pack, name, MaterialShape.STONE_BRICKS, MaterialShape.CHISELED_STONE, 1);
+		addStonecutting(pack, name, MaterialShape.STONE_BRICKS, MaterialShape.STONE_TILES, 1);
+	}
+
+	private static void addStonecutting(RuntimeResourcePack pack, String name,
+	                                    MaterialShape input, MaterialShape output, int count) {
+		String id = recipeId(output, name) + "_from_" + input.shapeId() + "_stonecutting";
+		pack.addRecipe(modId(id), Recipe.stonecutting(
+				shapeIngredient(input, name),
+				Result.stackedResult(output.blockId(name), count)));
 	}
 
 	private static void addWoodRecipes(RuntimeResourcePack pack, String name) {

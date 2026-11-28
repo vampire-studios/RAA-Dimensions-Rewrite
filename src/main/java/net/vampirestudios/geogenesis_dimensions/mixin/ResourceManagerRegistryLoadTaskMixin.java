@@ -1,6 +1,6 @@
 package net.vampirestudios.geogenesis_dimensions.mixin;
 
-import net.minecraft.resources.RegistryOps;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.resources.ResourceManagerRegistryLoadTask;
 import net.vampirestudios.geogenesis_dimensions.api.RegistryLoadTaskExtension;
 import org.spongepowered.asm.mixin.Mixin;
@@ -16,7 +16,7 @@ public abstract class ResourceManagerRegistryLoadTaskMixin {
 
     @Inject(method = "load", at = @At("HEAD"))
     private void packform$captureRegistryInfoLookup(
-            RegistryOps.RegistryInfoLookup context,
+            HolderGetter.Provider context,
             Executor executor,
             CallbackInfoReturnable<CompletableFuture<?>> callback
     ) {

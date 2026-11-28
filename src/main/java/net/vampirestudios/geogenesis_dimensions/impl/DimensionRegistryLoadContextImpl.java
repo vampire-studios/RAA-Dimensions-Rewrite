@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.core.Holder;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.core.RegistrationInfo;
 import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
@@ -34,13 +35,13 @@ import java.util.stream.Stream;
 public final class DimensionRegistryLoadContextImpl
         implements DimensionRegistryLoadContext {
 
-    private final RegistryOps.RegistryInfoLookup registryInfoLookup;
+    private final HolderGetter.Provider registryInfoLookup;
     private final WritableRegistry<LevelStem> stemRegistry;
 
     private boolean open = true;
 
     public DimensionRegistryLoadContextImpl(
-            RegistryOps.RegistryInfoLookup registryInfoLookup,
+            HolderGetter.Provider registryInfoLookup,
             WritableRegistry<LevelStem> stemRegistry
     ) {
         this.registryInfoLookup = Objects.requireNonNull(
@@ -62,7 +63,7 @@ public final class DimensionRegistryLoadContextImpl
     }
 
     @Override
-    public RegistryOps.RegistryInfoLookup registryInfoLookup() {
+    public HolderGetter.Provider registryInfoLookup() {
         this.checkOpen();
         return this.registryInfoLookup;
     }

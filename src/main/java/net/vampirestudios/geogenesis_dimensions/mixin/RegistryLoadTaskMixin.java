@@ -1,9 +1,9 @@
 package net.vampirestudios.geogenesis_dimensions.mixin;
 
+import net.minecraft.core.HolderGetter;
 import net.minecraft.core.WritableRegistry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.RegistryLoadTask;
-import net.minecraft.resources.RegistryOps;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.dimension.LevelStem;
 import net.vampirestudios.geogenesis_dimensions.api.DimensionRegistryEvents;
@@ -28,13 +28,13 @@ public abstract class RegistryLoadTaskMixin<T> implements RegistryLoadTaskExtens
 	private WritableRegistry<T> registry;
 
 	@Unique
-	private RegistryOps.@Nullable RegistryInfoLookup geogenDimensions$registryInfoLookup;
+	private HolderGetter.@Nullable Provider geogenDimensions$registryInfoLookup;
 
 	@Unique
 	private boolean geogenDimensions$modifyEventInvoked;
 
 	@Override
-	public void geogenDimensions$setRegistryInfoLookup(RegistryOps.RegistryInfoLookup registryInfoLookup) {
+	public void geogenDimensions$setRegistryInfoLookup(HolderGetter.Provider registryInfoLookup) {
 		this.geogenDimensions$registryInfoLookup = registryInfoLookup;
 	}
 
@@ -57,7 +57,7 @@ public abstract class RegistryLoadTaskMixin<T> implements RegistryLoadTaskExtens
 
 		this.geogenDimensions$modifyEventInvoked = true;
 
-		RegistryOps.RegistryInfoLookup registryInfoLookup = this.geogenDimensions$registryInfoLookup;
+		HolderGetter.Provider registryInfoLookup = this.geogenDimensions$registryInfoLookup;
 
 		if (registryInfoLookup == null) {
 			loadingErrors.put(

@@ -35,14 +35,15 @@ final class StructureGenerator {
 		CustomRuinStructures.registerAll(rrp);
 	}
 
-	static void addStructureForDimension(RuntimeResourcePack rrp, TerrainProfile profile, BiomeTheme biomeTheme, String dimensionPath,
-			Collection<Identifier> biomeIds, Random random) {
-		addStructureForDimension(rrp, profile, biomeTheme, dimensionPath, biomeIds, random, null);
+	static void addStructureForDimension(RuntimeResourcePack rrp, TerrainSelection terrain, ThemeEnvironment environment,
+			BiomeTheme biomeTheme, String dimensionPath, Collection<Identifier> biomeIds, Random random) {
+		addStructureForDimension(rrp, terrain, environment, biomeTheme, dimensionPath, biomeIds, random, null);
 	}
 
-	static void addStructureForDimension(RuntimeResourcePack rrp, TerrainProfile profile, BiomeTheme biomeTheme, String dimensionPath,
-			Collection<Identifier> biomeIds, Random random, CivilizationSystem.History history) {
-		CustomRuinStructures.Theme theme = themeFor(profile, biomeTheme);
+	static void addStructureForDimension(RuntimeResourcePack rrp, TerrainSelection terrain, ThemeEnvironment environment,
+			BiomeTheme biomeTheme, String dimensionPath, Collection<Identifier> biomeIds, Random random,
+			CivilizationSystem.History history) {
+		CustomRuinStructures.Theme theme = themeFor(terrain, environment, biomeTheme);
 
 		String poolPath = dimensionPath + "_ruin_pool";
 		String templatePoolJson = """
@@ -75,10 +76,12 @@ final class StructureGenerator {
 				    %s
 				  ],
 				  "step": "surface_structures",
+				  "terrain_adaptation": "beard_thin",
 				  "spawn_overrides": {},
 				  "start_pool": "%s:%s",
 				  "size": 1,
 				  "start_height": {"absolute": 0},
+				  "project_start_to_heightmap": "OCEAN_FLOOR_WG",
 				  "use_expansion_hack": false,
 				  "max_distance_from_center": 10
 				}
@@ -113,7 +116,7 @@ final class StructureGenerator {
 		rrp.addResource(PackType.SERVER_DATA, id, json.getBytes(StandardCharsets.UTF_8));
 	}
 
-	private static CustomRuinStructures.Theme themeFor(TerrainProfile profile, BiomeTheme biomeTheme) {
+	private static CustomRuinStructures.Theme themeFor(TerrainSelection terrain, ThemeEnvironment environment, BiomeTheme biomeTheme) {
 		String id = biomeTheme.id();
 		if (id.contains("sunscorched") || id.contains("saltwind") || id.contains("dustfall")
 				|| id.contains("desert") || id.contains("dune") || id.contains("badland")) {
@@ -133,41 +136,15 @@ final class StructureGenerator {
 				|| id.contains("cinder") || id.contains("scarlet")) {
 			return CustomRuinStructures.INFERNAL;
 		}
-		if (isSkyLike(profile) || isVoidLike(profile) || isAbyssal(profile)
+		TerrainShape shape = terrain.shape();
+		if (shape == TerrainShape.FLOATING_ISLANDS || shape == TerrainShape.VOID
+				|| terrain.has(TerrainTrait.CRATERED) || environment.abyssal()
 				|| id.contains("aether") || id.contains("void") || id.contains("starless")
 				|| id.contains("chorus") || id.contains("celestial") || id.contains("astral")) {
 			return CustomRuinStructures.SKY_END;
 		}
-		if (isInfernal(profile)) return CustomRuinStructures.INFERNAL;
+		if (environment.infernal() || terrain.has(TerrainTrait.RIFTED)) return CustomRuinStructures.INFERNAL;
 		return CustomRuinStructures.TEMPERATE;
-	}
-
-	private static boolean isSkyLike(TerrainProfile profile) {
-		return switch (profile) {
-			case SKYLANDS -> true;
-			default -> false;
-		};
-	}
-
-	private static boolean isVoidLike(TerrainProfile profile) {
-		return switch (profile) {
-			case VOID, CRATERED -> true;
-			default -> false;
-		};
-	}
-
-	private static boolean isAbyssal(TerrainProfile profile) {
-		return switch (profile) {
-			case ABYSSAL -> true;
-			default -> false;
-		};
-	}
-
-	private static boolean isInfernal(TerrainProfile profile) {
-		return switch (profile) {
-			case INFERNAL, RIFTS -> true;
-			default -> false;
-		};
 	}
 
 	private static int structureSpacing(CivilizationSystem.History history) {

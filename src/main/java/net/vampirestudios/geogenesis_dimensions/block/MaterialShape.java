@@ -1,8 +1,10 @@
 package net.vampirestudios.geogenesis_dimensions.block;
 
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.storage.loot.providers.number.ints.ContextIntProviders;
 import net.vampirestudios.geogenesis_dimensions.material.MaterialDefinition;
 import net.vampirestudios.geogenesis_dimensions.material.MaterialDefinition.Family;
 
@@ -203,6 +205,30 @@ public final class MaterialShape {
 	/** A fresh set of base block properties for this shape (before the registry id is set). */
 	public BlockBehaviour.Properties newProperties() {
 		return props.get();
+	}
+
+	/**
+	 * A fresh set of item properties for this shape's {@code BlockItem}, with Minecraft 26.4
+	 * native furnace fuel ({@code COOKING_FUEL}) and composter ({@code COMPOSTABLE}) components
+	 * matching vanilla wood/leaves/sapling values.
+	 */
+	public Item.Properties newItemProperties() {
+		Item.Properties itemProps = new Item.Properties();
+		switch (shapeId) {
+			case "log", "stripped_log", "wood", "stripped_wood", "planks", "stairs",
+					"fence", "fence_gate", "trapdoor", "pressure_plate" ->
+					itemProps.cookingFuel(ContextIntProviders.COOKING_TIME_WOOD_BLOCKS);
+			case "slab" -> itemProps.cookingFuel(ContextIntProviders.COOKING_TIME_WOOD_SLABS);
+			case "door" -> itemProps.cookingFuel(ContextIntProviders.COOKING_TIME_WOOD_ITEMS_SMALL);
+			case "button" -> itemProps.cookingFuel(ContextIntProviders.COOKING_TIME_WOOD_ITEMS_EXTRA_SMALL);
+			case "sapling" -> itemProps
+					.cookingFuel(ContextIntProviders.COOKING_TIME_WOOD_ITEMS_EXTRA_SMALL)
+					.compostable(ContextIntProviders.COMPOSTABLE_LOW);
+			case "leaves" -> itemProps.compostable(ContextIntProviders.COMPOSTABLE_LOW);
+			default -> {
+			}
+		}
+		return itemProps;
 	}
 
 	/** Builds this shape's runtime block; {@code blocks} resolves same-material dependencies. */

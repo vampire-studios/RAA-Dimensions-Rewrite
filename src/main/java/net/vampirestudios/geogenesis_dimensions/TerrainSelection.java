@@ -40,4 +40,8 @@ public record TerrainSelection(TerrainShape shape, Set<TerrainTrait> traits) {
 	public boolean has(TerrainTrait trait) {
 		return traits.contains(trait);
 	}
+
+	public WorldArchetype archetype() {
+		return WorldArchetype.classify(shape, traits);
+	}
 }

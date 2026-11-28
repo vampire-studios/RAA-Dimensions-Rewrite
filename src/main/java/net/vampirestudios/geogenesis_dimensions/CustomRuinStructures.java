@@ -1,5 +1,6 @@
 package net.vampirestudios.geogenesis_dimensions;
 
+import net.vampirestudios.geogenesis_dimensions.structure.StructureNbtWriter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackType;

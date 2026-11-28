@@ -3,12 +3,10 @@ package net.vampirestudios.geogenesis_dimensions.material;
 /**
  * OKLab/OKLCh color math, ported near-verbatim from RAA-Materials'
  * {@code net.vampirestudios.geogenMaterials.palette.OKLCh} - self-contained, no
- * Minecraft dependency, so it copies over unchanged. Used instead of
- * {@code Color.HSBtoRGB} because OKLCh gives perceptually uniform lightness/chroma,
- * so randomly rolled material colors don't skew muddy or oversaturated the way naive
- * HSB rolls tend to.
+ * Minecraft dependency. Used for perceptually uniform material and biome color
+ * generation so colors stay vivid and harmonious instead of skewing muddy or neon.
  */
-final class OKLCh {
+public final class OKLCh {
 
 	private OKLCh() {}
 
@@ -23,7 +21,7 @@ final class OKLCh {
 	}
 
 	/** Converts OKLab coordinates (L, a, b) to a packed ARGB int, compressing chroma near shadows/highlights. */
-	static int oklabToSRGB(float L, float A, float B) {
+	public static int oklabToSRGB(float L, float A, float B) {
 		float C = (float) Math.sqrt(A * A + B * B);
 		float h = (float) Math.atan2(B, A);
 		float fade = L < 0.2f ? L / 0.2f : (L > 0.8f ? (1f - L) / 0.2f : 1f);
@@ -47,9 +45,38 @@ final class OKLCh {
 	}
 
 	/** Converts polar OKLCh (L, C, h in radians) to a packed ARGB int. */
-	static int oklch(float L, float C, float h) {
+	public static int oklch(float L, float C, float h) {
 		float A = (float) (Math.cos(h) * C);
 		float B = (float) (Math.sin(h) * C);
 		return oklabToSRGB(L, A, B);
+	}
+
+	/**
+	 * Shifts a {@code #RRGGBB} hex color perceptually in OKLCh space (lightness, chroma,
+	 * and hue in radians) while keeping it within safe, pleasing sRGB bounds.
+	 */
+	public static String shiftHex(String hex, float deltaL, float deltaC, float deltaHueRad) {
+		if (hex == null || !hex.matches("#[0-9a-fA-F]{6}")) return hex;
+		int rgb = Integer.parseInt(hex.substring(1), 16);
+		float r = (float) Math.pow(((rgb >> 16) & 0xFF) / 255.0, 2.2);
+		float g = (float) Math.pow(((rgb >> 8) & 0xFF) / 255.0, 2.2);
+		float b = (float) Math.pow((rgb & 0xFF) / 255.0, 2.2);
+
+		float l = (float) Math.cbrt(0.4122214708f * r + 0.5363325363f * g + 0.0514459929f * b);
+		float m = (float) Math.cbrt(0.2119034982f * r + 0.6806995451f * g + 0.1073969566f * b);
+		float s = (float) Math.cbrt(0.0883024619f * r + 0.2817188376f * g + 0.6299787005f * b);
+
+		float L = 0.2104542553f * l + 0.7936177850f * m - 0.0040720468f * s;
+		float A = 1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s;
+		float B = 0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s;
+
+		float C = (float) Math.sqrt(A * A + B * B);
+		float h = (float) Math.atan2(B, A);
+
+		float nextL = Math.clamp(L + deltaL, 0.08f, 0.94f);
+		float nextC = Math.clamp(C + deltaC, 0.0f, 0.26f);
+		float nextH = h + deltaHueRad;
+		int out = oklch(nextL, nextC, nextH) & 0xFFFFFF;
+		return String.format("#%06x", out);
 	}
 }

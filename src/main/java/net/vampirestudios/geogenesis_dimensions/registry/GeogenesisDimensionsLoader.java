@@ -1,5 +1,6 @@
 package net.vampirestudios.geogenesis_dimensions.registry;
 
+import com.nerjal.registry_shenanigans.CleanupReceiver;
 import com.nerjal.registry_shenanigans.ClientConfiguration;
 import com.nerjal.registry_shenanigans.EntryCollector;
 import com.nerjal.registry_shenanigans.RegistryContext;
@@ -28,6 +29,8 @@ public class GeogenesisDimensionsLoader implements RegistryExtensionLoader {
 
 	@Override
 	public void addRegistryExtensionValues(RegistryContext context) {
+		StartupRegistrySnapshot.captureOnce();
+
 		// A previous load this session (e.g. a world-creation screen context) may have
 		// generated a different set - always start from a clean slate (RRE rolls the
 		// registries themselves back; the pick-block map and our handles are ours).
@@ -49,6 +52,7 @@ public class GeogenesisDimensionsLoader implements RegistryExtensionLoader {
 			MaterialRegistryEntries.registerFor(context, def);
 			count++;
 		}
+		MissingMaterialAdapters.register(context);
 		LOGGER.info("[Geogenesis Dimensions] Registered blocks/items for {} materials (seed {})", count, seed);
 	}
 
@@ -57,24 +61,35 @@ public class GeogenesisDimensionsLoader implements RegistryExtensionLoader {
 		// Send the full definition - a remote client has no way to resolve the
 		// seed-generated materials this early in the configuration phase.
 		for (MaterialDefinition def : MaterialRoster.all()) {
-			def.write(receiver.newEntryBuffer());
+			FriendlyByteBuf buffer = receiver.newEntryBuffer();
+			def.write(buffer);
+			MaterialRegistryEntries.writeNetworkIds(buffer, receiver, def);
 		}
 	}
 
 	@Override
 	public void collectValues(FriendlyByteBuf buffer, ClientConfiguration configuration) {
+		StartupRegistrySnapshot.captureOnce();
+
 		while (buffer.readableBytes() > 0) {
 			MaterialDefinition def = MaterialDefinition.read(buffer);
 			MaterialRoster.add(def);
-			MaterialRegistryEntries.registerFor(configuration, def);
+			MaterialRegistryEntries.registerFor(configuration, def, buffer);
 			applyClientTables(def);
 		}
 	}
 
 	@Override
-	public void cleanup() {
+	public void cleanup(CleanupReceiver cleanupReceiver) {
+		// RRE cuts startup content out along with the extension values; put it back.
+		StartupRegistrySnapshot.restore();
+
 		unlinkBlockItems();
 		MaterialRegistryHandles.clear();
+		MissingMaterialAdapters.remove(cleanupReceiver);
+		// RRE has just rolled the registries back; nothing generated for them may outlive
+		// that, or the next load starts from the previous world's leftovers.
+		GeogenesisDimensions.resetGeneratedWorldState();
 	}
 
 	/** Mirrors what {@code MaterialAllocator} does server-side so remote-client tinting works. */

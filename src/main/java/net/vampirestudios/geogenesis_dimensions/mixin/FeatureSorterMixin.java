@@ -1,146 +1,102 @@
 package net.vampirestudios.geogenesis_dimensions.mixin;
 
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.ImmutableList.Builder;
-import com.google.common.collect.Lists;
-import it.unimi.dsi.fastutil.objects.Object2IntFunction;
-import it.unimi.dsi.fastutil.objects.Object2IntMap;
-import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderSet;
-import net.minecraft.util.Graph;
 import net.minecraft.util.Util;
 import net.minecraft.world.level.biome.FeatureSorter;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
-import net.vampirestudios.geogenesis_dimensions.FeatureData;
-import org.apache.commons.lang3.mutable.MutableInt;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Unique;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 /**
  * Safety net for feature-order cycles between our procedurally generated biomes:
  * with enough independently authored biome feature lists sharing common vanilla
  * features (ore veins, patches, etc.), a cycle in the cross-biome ordering graph is
  * possible even after {@code SeededWorldgenBuilder} keeps per-feature step/order
- * globally consistent. Vanilla's {@code buildFeaturesPerStep} already retries by
- * dropping sources to find a minimal reproducing set, but still throws once it has
- * one. This overwrite instead falls back to a naive, unsorted per-step ordering on
- * a cycle, trading a bit of decoration-order fidelity for never crashing chunk gen.
+ * globally consistent.
+ * <p>
+ * Vanilla's own sorter still runs. When it is called in its diagnostic mode (the
+ * {@code debug} flag the chunk generator passes) it bisects the sources down to a
+ * minimal set that reproduces the cycle and then throws; this wrapper logs that
+ * set and falls back to a naive per-step ordering instead of crashing chunk gen.
+ * The non-diagnostic calls are left alone: vanilla's bisection relies on them
+ * throwing.
  */
 @Mixin(FeatureSorter.class)
 public class FeatureSorterMixin {
+	@Unique
+	private static final Logger GEOGENESIS_LOGGER = LoggerFactory.getLogger("GeogenesisDimensions/FeatureSorter");
 
-	/**
-	 * @author a
-	 * @reason a
-	 */
-	@Overwrite
-	public static <T> List<FeatureSorter.StepFeatureData> buildFeaturesPerStep(List<T> list, Function<T, List<HolderSet<PlacedFeature>>> function, boolean bl) {
-		Object2IntMap<PlacedFeature> object2IntMap = new Object2IntOpenHashMap<>();
-		MutableInt mutableInt = new MutableInt(0);
-
-		Comparator<FeatureData> comparator = Comparator.comparingInt(FeatureData::step).thenComparingInt(FeatureData::featureIndex);
-		Map<FeatureData, Set<FeatureData>> map = new TreeMap<>(comparator);
-		int i = 0;
-
-		for (T object : list) {
-			List<FeatureData> list2 = Lists.newArrayList();
-			List<HolderSet<PlacedFeature>> list3 = function.apply(object);
-			i = Math.max(i, list3.size());
-
-			for (int j = 0; j < list3.size(); j++) {
-				for (Holder<PlacedFeature> holder : list3.get(j)) {
-					PlacedFeature placedFeature = holder.value();
-					list2.add(
-							new FeatureData(
-									object2IntMap.computeIfAbsent(placedFeature, (Object2IntFunction<? super PlacedFeature>)(objectx -> mutableInt.getAndIncrement())), j, placedFeature
-							)
-					);
-				}
-			}
-
-			for (int j = 0; j < list2.size(); j++) {
-				Set<FeatureData> set = map.computeIfAbsent(list2.get(j), arg -> new TreeSet<>(comparator));
-				if (j < list2.size() - 1) {
-					set.add(list2.get(j + 1));
-				}
-			}
+	@WrapMethod(method = "buildFeaturesPerStep")
+	private static List<FeatureSorter.StepFeatureData> geogenesis_dimensions$fallBackOnCycle(
+			List<Object> sources,
+			Function<Object, List<HolderSet<PlacedFeature>>> featuresBySource,
+			boolean debug,
+			Operation<List<FeatureSorter.StepFeatureData>> original
+	) {
+		if (!debug) {
+			return original.call(sources, featuresBySource, debug);
 		}
-
-		Set<FeatureData> set2 = new TreeSet<>(comparator);
-		Set<FeatureData> set3 = new TreeSet<>(comparator);
-		List<FeatureData> list2 = Lists.newArrayList();
-
-		for (FeatureData lv : map.keySet()) {
-			if (!set3.isEmpty()) {
-				throw new IllegalStateException("You somehow broke the universe; DFS bork (iteration finished with non-empty in-progress vertex set");
+		try {
+			return original.call(sources, featuresBySource, debug);
+		} catch (IllegalStateException exception) {
+			String message = String.valueOf(exception.getMessage());
+			if (!message.startsWith("Feature order cycle found")) {
+				throw exception;
 			}
-
-			// Graph.depthFirstSearch returns true if a cycle is found
-			if (!set2.contains(lv) && Graph.depthFirstSearch(map, set2, set3, list2::add, lv)) {
-				// *** SAFETY NET ***
-				// Instead of crashing on a feature order cycle, log and fall back
-				// to a naive, unsorted feature ordering. Worldgen might look weird,
-				// but at least the game will not crash.
-				System.err.println("[FeatureSorter] Feature order cycle found; "
-						+ "falling back to naive feature ordering (safety net). "
-						+ "Sources: " + list);
-				return buildNaiveFeaturesPerStep(list, function);
-			}
+			GEOGENESIS_LOGGER.warn(
+					"{} - falling back to unsorted feature order for {} biome sources. "
+							+ "Decoration order may differ from what the biomes declare.",
+					message, sources.size()
+			);
+			return geogenesis_dimensions$buildNaiveFeaturesPerStep(sources, featuresBySource);
 		}
-
-		Collections.reverse(list2);
-		Builder<FeatureSorter.StepFeatureData> builder = ImmutableList.builder();
-
-		for (int jx = 0; jx < i; jx++) {
-			int l = jx;
-			List<PlacedFeature> list5 = list2.stream()
-					.filter(arg -> arg.step() == l)
-					.map(FeatureData::feature)
-					.collect(Collectors.toList());
-			builder.add(new FeatureSorter.StepFeatureData(list5, Util.createIndexIdentityLookup(list5)));
-		}
-
-		return builder.build();
 	}
 
 	/**
-	 * Naive fallback used when a cycle is detected.
-	 * It simply collects features per step in the order they appear from the sources,
-	 * without trying to build a DAG / topological order.
+	 * Collects each step's features in the order the sources list them, keeping only the
+	 * first occurrence of each feature, without building a cross-biome ordering.
 	 */
 	@Unique
-	private static <T> List<FeatureSorter.StepFeatureData> buildNaiveFeaturesPerStep(List<T> list, Function<T, List<HolderSet<PlacedFeature>>> function) {
+	private static List<FeatureSorter.StepFeatureData> geogenesis_dimensions$buildNaiveFeaturesPerStep(
+			List<Object> sources,
+			Function<Object, List<HolderSet<PlacedFeature>>> featuresBySource
+	) {
 		List<List<PlacedFeature>> perStep = new ArrayList<>();
-		int maxSteps = 0;
+		List<Set<PlacedFeature>> seenPerStep = new ArrayList<>();
 
-		for (T object : list) {
-			List<HolderSet<PlacedFeature>> stepSets = function.apply(object);
-			maxSteps = Math.max(maxSteps, stepSets.size());
-
+		for (Object source : sources) {
+			List<HolderSet<PlacedFeature>> stepSets = featuresBySource.apply(source);
 			for (int step = 0; step < stepSets.size(); step++) {
 				while (perStep.size() <= step) {
 					perStep.add(new ArrayList<>());
+					seenPerStep.add(Collections.newSetFromMap(new IdentityHashMap<>()));
 				}
-
-				HolderSet<PlacedFeature> holders = stepSets.get(step);
-				for (Holder<PlacedFeature> holder : holders) {
+				for (Holder<PlacedFeature> holder : stepSets.get(step)) {
 					PlacedFeature feature = holder.value();
-					perStep.get(step).add(feature);
+					if (seenPerStep.get(step).add(feature)) {
+						perStep.get(step).add(feature);
+					}
 				}
 			}
 		}
 
 		ImmutableList.Builder<FeatureSorter.StepFeatureData> builder = ImmutableList.builder();
-		for (List<PlacedFeature> placedFeatures : perStep) {
-			builder.add(new FeatureSorter.StepFeatureData(placedFeatures, Util.createIndexIdentityLookup(placedFeatures)));
+		for (List<PlacedFeature> features : perStep) {
+			builder.add(new FeatureSorter.StepFeatureData(features, Util.createIndexIdentityLookup(features)));
 		}
-
 		return builder.build();
 	}
 }

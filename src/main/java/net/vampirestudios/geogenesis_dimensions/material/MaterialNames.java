@@ -21,59 +21,157 @@ public final class MaterialNames {
 
 	private static final int MAX_MATERIAL_NAME_REROLLS = 512;
 
+	/*
+	 * Texture/structural stone adjectives that fit any color ("Veined Marble", "Banded Slate").
+	 * Color words are chosen separately from the material's actual RGB tint so green stone
+	 * is never named "Crimson Basalt".
+	 */
+	private static final String[] STONE_TEXTURE_ADJECTIVES = {
+			"ancient", "banded", "bedded", "coarse", "columnar", "craggy", "crystalline",
+			"deep", "flaky", "flecked", "foliated", "fractured", "frosted", "glacial",
+			"glassy", "grainy", "granular", "layered", "lichened", "marbled", "mottled",
+			"pitted", "porous", "ribbed", "rimed", "rough", "scoured", "sheared",
+			"silky", "speckled", "streaked", "striated", "veined", "vitreous", "weathered"
+	};
 	private static final String[] STONE_ADJECTIVES = {
-			"ancient", "ashen", "auric", "banded", "blue", "bone", "brassy", "cobalt",
-			"crimson", "deep", "dusky", "ember", "frosted", "gilded", "glacial", "glass",
-			"grainy", "honey", "iron", "jade", "lichen", "lunar", "marbled", "moonlit",
-			"mottled", "ochre", "opal", "pearl", "porous", "rimed", "rust", "silver",
-			"smoky", "speckled", "storm", "sunken", "veined", "violet", "weathered"
+			"amber", "ancient", "ashen", "auric", "azure", "banded", "bedded", "black",
+			"bone", "cobalt", "coarse", "columnar", "craggy", "crimson", "crystalline",
+			"deep", "dusky", "flaky", "flecked", "foliated", "fractured", "frosted",
+			"gilded", "glacial", "glassy", "grainy", "granular", "honey", "ivory", "jade",
+			"layered", "lichened", "marbled", "mottled", "ochre", "olive", "opal", "pale",
+			"pearl", "pitted", "porous", "ribbed", "rimed", "rose", "rough", "russet",
+			"rusty", "sable", "scoured", "sheared", "silky", "silver", "smoky", "speckled",
+			"streaked", "striated", "umber", "veined", "violet", "vitreous", "weathered", "white"
 	};
+	/*
+	 * Real rock and mineral names. Cinnabar and sulfur are vanilla stone families since 26.4
+	 * (see VANILLA_FAMILY_NAMES), so they are not used here at all.
+	 */
 	private static final String[] STONE_NOUNS = {
-			"andesite", "arkose", "azurite", "barite", "basalt", "breccia", "calcite",
-			"chalkstone", "chert", "cinnabar", "diorite", "dolomite", "feldspar", "felsite",
-			"flint", "fluorite", "galena", "gneiss", "granite", "greenstone", "gypsum",
-			"hematite", "hornfels", "limestone", "magnetite", "malachite", "marble", "mica",
-			"mudstone", "obsidian", "olivine", "orpiment", "pegmatite", "phyllite", "porphyry",
-			"pumice", "pyrite", "quartzite", "realgar", "schist", "serpentine", "shale",
-			"siltstone", "slate", "soapstone", "stone", "syenite", "travertine", "tuff", "wacke"
+			"alunite", "amphibolite", "andesite", "anorthosite", "aplite", "argillite",
+			"arkose", "azurite", "barite", "basalt", "bluestone", "breccia", "calcite",
+			"chalkstone", "charnockite", "chert", "dacite", "diabase", "diorite", "dolomite",
+			"dunite", "eclogite", "epidote", "feldspar", "felsite", "flagstone", "flint",
+			"fluorite", "gabbro", "galena", "gneiss", "granite", "granulite", "greenstone",
+			"greywacke", "gypsum", "hematite", "hornfels", "ignimbrite", "ironstone",
+			"jasper", "kimberlite", "latite", "lherzolite", "limestone", "magnetite",
+			"malachite", "marble", "marlstone", "mica", "migmatite", "monzonite", "mudstone",
+			"mylonite", "nephelinite", "norite", "novaculite", "obsidian", "olivine", "onyx",
+			"orpiment", "pegmatite", "peridotite", "phonolite", "phyllite", "pitchstone",
+			"porphyry", "pumice", "pyrite", "quartzite", "realgar", "rhyolite", "sanidine",
+			"sardonyx", "schist", "scoria", "serpentine", "shale", "siderite", "siltstone",
+			"skarn", "slate", "soapstone", "spilite", "syenite", "talcstone", "trachyte",
+			"travertine", "troctolite", "tuff", "wacke", "whinstone"
 	};
+	/*
+	 * Invented stones: a short core plus a mineral-style ending ("Thaurite", "Eldspar",
+	 * "Vulkolite"). Endings that are whole rock names ("schist", "shale") made unreadable
+	 * clusters like "Granschist", and bare "-en"/"-on" read as typos.
+	 */
 	private static final String[] RAA_STONE_CORES = {
-			"aer", "brun", "cairn", "drak", "dral", "dusk", "eld", "ferr", "gran", "grom",
-			"karn", "kaur", "marn", "morth", "nox", "orun", "rav", "skarn", "solm", "thaur",
-			"uln", "vael", "vulk"
+			"aer", "aldr", "arx", "bren", "brun", "cairn", "caldr", "corv", "dorn", "drak",
+			"dral", "dusk", "eld", "falk", "ferr", "gald", "garn", "grom", "hald", "harn",
+			"kald", "karn", "kaur", "kor", "krag", "lor", "mald", "marn", "morth", "myr",
+			"nord", "nox", "orun", "pyr", "rald", "rav", "rhon", "sarn", "skarn", "solm",
+			"storn", "tarn", "thaur", "thorn", "torv", "uln", "vael", "vald", "vorn", "vulk",
+			"wyr", "zarn"
 	};
 	private static final String[] RAA_STONE_SUFFIXES = {
-			"ar", "crag", "en", "flint", "gneiss", "ite", "marble", "olith", "on", "rock",
-			"schist", "shale", "slate", "spar", "stone"
+			"ite", "yte", "ine", "olite", "olith", "lith", "spar", "stone", "rock", "marl", "fels"
+	};
+
+	/**
+	 * Names vanilla already uses for a whole block family. A generated material may not be
+	 * exactly one of these, or it would duplicate vanilla's blocks ("Oak Planks", "Basalt",
+	 * "Cinnabar Bricks") under our namespace. As a modifier inside a longer name they are fine
+	 * ("Ashen Tuff", "Weeping Spruce").
+	 */
+	private static final Set<String> VANILLA_FAMILY_NAMES = Set.of(
+			// stone families
+			"amethyst", "andesite", "basalt", "bedrock", "blackstone", "calcite", "cinnabar",
+			"cobblestone", "copper", "deepslate", "diorite", "dripstone", "end_stone", "granite",
+			"magma", "mud", "netherrack", "obsidian", "packed_mud", "prismarine", "purpur",
+			"quartz", "red_sandstone", "resin", "sandstone", "soulshale", "stone", "sulfur",
+			"terracotta", "tuff",
+			// wood families
+			"acacia", "bamboo", "birch", "cherry", "crimson", "dark_oak", "jungle", "mangrove",
+			"oak", "pale_oak", "poplar", "spruce", "warped"
+	);
+
+	/**
+	 * Words a stone name may not contain at all: vanilla minerals new enough that any
+	 * "<something> Cinnabar" or "<something> Sulfur" reads as a variant of vanilla's family.
+	 */
+	private static final Set<String> VANILLA_STONE_WORDS = Set.of("cinnabar", "sulfur");
+
+	/**
+	 * Rock words a wood name may not contain anywhere, including inside a one-word compound
+	 * ("Stonepine"): "Stone Pine Planks" or "Cragwillow Door" reads as a stone block.
+	 */
+	private static final String[] STONE_WORDS_IN_WOOD = {
+			"stone", "rock", "crag", "flint", "slate", "granite", "marble", "boulder", "pebble"
 	};
 
 	/*
 	 * Wood base names describe the tree/species, never a manufactured block form.
 	 * Do not put bark/log/plank/timber/lumber/grain in these lists.
 	 */
+	/*
+	 * Habitat/habit wood adjectives that fit any color ("Weeping Willow", "Mountain Ash").
+	 * Color adjectives are matched to the wood's actual RGB tint when provided.
+	 */
+	private static final String[] WOOD_HABIT_ADJECTIVES = {
+			"alpine", "bitter", "bog", "coastal", "creek", "dwarf", "fen",
+			"field", "frost", "ghost", "glade", "grove", "heath", "highland", "hill",
+			"hollow", "knotted", "lowland", "marsh", "meadow", "mist", "moon",
+			"mountain", "ridge", "river", "shadow", "shore", "smoke", "snow",
+			"storm", "swamp", "sweet", "twisted", "upland", "valley",
+			"weeping", "wild", "winter"
+	};
 	private static final String[] WOOD_ADJECTIVES = {
-			"amber", "ashen", "blooming", "brindle", "cinder", "copper", "dawn", "dusky",
-			"frost", "ghost", "golden", "hearth", "hollow", "honey", "ivory", "lantern",
-			"mire", "moss", "moon", "night", "rain", "raven", "rootbound", "sable",
-			"shadow", "shiver", "silver", "smoke", "spire", "star", "storm", "sun",
-			"tangle", "thorned", "veil", "winter"
+			"alpine", "amber", "ashen", "bitter", "black", "blood", "bog", "coastal",
+			"copper", "creek", "dusky", "dwarf", "ember", "fen", "field",
+			"frost", "ghost", "glade", "golden", "gray", "grove", "heath", "highland",
+			"hill", "hoary", "hollow", "ivory", "knotted", "lowland", "marsh", "meadow",
+			"mist", "moon", "mountain", "red", "ridge", "river", "sable", "shadow",
+			"shore", "silver", "smoke", "snow", "storm", "swamp", "sweet",
+			"twisted", "upland", "valley", "weeping", "white", "wild", "winter"
 	};
 	private static final String[] WOOD_NOUNS = {
-			"acacia", "alder", "ash", "aspen", "baobab", "beech", "birch", "cedar",
-			"chestnut", "cypress", "dogwood", "elder", "elm", "fir", "hawthorn", "hazel",
-			"hemlock", "hornbeam", "juniper", "larch", "laurel", "linden", "locust",
-			"mahogany", "mangrove", "maple", "myrtle", "oak", "olive", "pine", "poplar",
-			"redwood", "rowan", "sequoia", "spruce", "sycamore", "tamarack", "teak",
-			"walnut", "willow", "witchwood", "yew"
+			"acacia", "alder", "ash", "aspen", "banyan", "baobab", "basswood", "beech",
+			"birch", "boxwood", "buckeye", "butternut", "catalpa", "cedar", "chestnut",
+			"corkwood", "cottonwood", "cypress", "dogwood", "ebony", "elder", "elm",
+			"eucalyptus", "fir", "ginkgo", "hackberry", "hawthorn", "hazel", "hemlock",
+			"hickory", "holly", "hornbeam", "ironwood", "jacaranda", "juniper", "kapok",
+			"koa", "larch", "laurel", "linden", "locust", "magnolia", "mahogany",
+			"mangrove", "maple", "mesquite", "mulberry", "myrtle", "oak", "olive",
+			"osage", "paulownia", "pecan", "persimmon", "pine", "poplar", "redwood",
+			"rosewood", "rowan", "sassafras", "sequoia", "spruce", "sumac", "sweetgum",
+			"sycamore", "tamarack", "teak", "tupelo", "walnut", "wenge", "willow",
+			"witchwood", "yew", "zebrawood"
+	};
+	/*
+	 * One-word coined species ("Moonpine", "Blackthorn", "Duskwillow"). Prefixes are short
+	 * so the word stays readable, and every root starts with a consonant: a vowel root
+	 * glued to a consonant prefix ran together ("Nightalder", "Amberelm").
+	 */
+	private static final String[] WOOD_NEUTRAL_COMPOUND_PREFIXES = {
+			"bog", "briar", "cloud", "dawn", "deep", "fen", "frost", "ghost",
+			"gloom", "hearth", "iron", "mist", "moon", "moss", "night", "rain", "rime",
+			"shade", "sky", "snow", "star", "storm", "sun", "thorn", "veil",
+			"wind", "witch"
 	};
 	private static final String[] WOOD_COMPOUND_PREFIXES = {
-			"amber", "briar", "cinder", "dawn", "dusk", "ember", "frost", "ghost",
-			"gloom", "gold", "hollow", "iron", "lantern", "moon", "moss", "night",
-			"raven", "shadow", "silver", "star", "storm", "sun", "thorn", "veil", "winter"
+			"black", "blood", "bog", "briar", "cloud", "dawn", "deep", "dusk",
+			"ember", "fen", "frost", "ghost", "gloom", "gold", "hearth", "iron", "mist",
+			"moon", "moss", "night", "rain", "rime", "shade", "silver", "sky", "snow",
+			"star", "storm", "sun", "thorn", "veil", "wind", "witch"
 	};
 	private static final String[] WOOD_COMPOUND_ROOTS = {
-			"alder", "ash", "briar", "cedar", "elm", "fir", "hazel", "laurel",
-			"linden", "oak", "pine", "rowan", "spruce", "thorn", "willow", "yew"
+			"beech", "birch", "briar", "cedar", "cypress", "fir", "hazel", "hemlock",
+			"hickory", "holly", "juniper", "larch", "laurel", "linden", "locust",
+			"maple", "myrtle", "pine", "poplar", "rowan", "spruce", "thorn", "walnut",
+			"willow", "yew"
 	};
 	private static final String[] RESERVED_WOOD_FORM_WORDS = {
 			"bark", "grain", "heartwood", "leaves", "log", "lumber", "plank", "planks",
@@ -103,11 +201,23 @@ public final class MaterialNames {
 	}
 
 	public static String claimModelName(Random random, Family family) {
+		return claimModelNameInternal(random, family, null);
+	}
+
+	/**
+	 * Claims a unique material model name whose color adjectives (when rolled) match the
+	 * material's actual RGB tint instead of clashing with it.
+	 */
+	public static String claimModelName(Random random, Family family, int rgb) {
+		return claimModelNameInternal(random, family, Hsv.fromRgb(rgb));
+	}
+
+	private static String claimModelNameInternal(Random random, Family family, Hsv color) {
 		String scope = family.name().toLowerCase(Locale.ROOT);
 		for (int attempt = 0; attempt < MAX_MATERIAL_NAME_REROLLS; attempt++) {
 			String base = switch (family) {
-				case STONE -> stoneMaterialModelName(random);
-				case WOOD -> woodMaterialModelName(random);
+				case STONE -> stoneMaterialModelName(random, color);
+				case WOOD -> woodMaterialModelName(random, color);
 				case LEAVES -> descriptiveMaterialName(random, LEAVES_ADJECTIVES, LEAVES_NOUNS);
 			};
 			if (!isValidMaterialModelName(base, family)) {
@@ -120,31 +230,122 @@ public final class MaterialNames {
 		throw new IllegalStateException("Could not generate a unique " + scope + " material name");
 	}
 
-	private static String stoneMaterialModelName(Random random) {
+	private static String stoneMaterialModelName(Random random, Hsv color) {
 		float roll = random.nextFloat();
 		if (roll < 0.28F) {
 			return pick(random, STONE_NOUNS);
 		}
+		String[] adjectives = stoneAdjectivesFor(random, color);
 		if (roll < 0.78F) {
-			return descriptiveMaterialName(random, STONE_ADJECTIVES, STONE_NOUNS);
+			return descriptiveMaterialName(random, adjectives, STONE_NOUNS);
 		}
 
 		String invented = smoothJoin(pick(random, RAA_STONE_CORES), pick(random, RAA_STONE_SUFFIXES));
 		return random.nextFloat() < 0.22F
-				? pick(random, STONE_ADJECTIVES) + "_" + invented
+				? pick(random, adjectives) + "_" + invented
 				: invented;
 	}
 
-	private static String woodMaterialModelName(Random random) {
+	private static String[] stoneAdjectivesFor(Random random, Hsv color) {
+		if (color == null) return STONE_ADJECTIVES;
+		if (random.nextFloat() < 0.45F) return STONE_TEXTURE_ADJECTIVES;
+		return stoneColorAdjectives(color);
+	}
+
+	private static String[] stoneColorAdjectives(Hsv hsv) {
+		if (hsv.saturation() < 0.14F) {
+			if (hsv.value() >= 0.80F) return new String[] {"white", "ivory", "pearl", "pale", "silver"};
+			if (hsv.value() >= 0.50F) return new String[] {"silver", "pale", "ashen", "smoky", "bone"};
+			if (hsv.value() >= 0.28F) return new String[] {"ashen", "smoky", "dusky", "sable"};
+			return new String[] {"black", "sable", "dusky", "ashen"};
+		}
+		if (hsv.value() < 0.24F) {
+			return new String[] {"black", "sable", "dusky", "smoky"};
+		}
+		float h = hsv.hue();
+		if (h < 16.0F || h >= 338.0F) {
+			return hsv.value() > 0.75F && hsv.saturation() < 0.45F
+					? new String[] {"rose", "pale", "opal"}
+					: new String[] {"crimson", "russet", "rusty", "rose"};
+		}
+		if (h < 38.0F) {
+			return hsv.value() < 0.45F
+					? new String[] {"umber", "russet", "rusty"}
+					: new String[] {"amber", "ochre", "russet", "rusty", "honey"};
+		}
+		if (h < 68.0F) {
+			return hsv.value() < 0.48F
+					? new String[] {"umber", "ochre", "olive"}
+					: new String[] {"amber", "auric", "gilded", "honey", "ochre"};
+		}
+		if (h < 165.0F) return new String[] {"jade", "olive"};
+		if (h < 252.0F) return new String[] {"azure", "cobalt", "opal"};
+		return new String[] {"violet", "opal", "rose"};
+	}
+
+	/**
+	 * Glues a compound species name together, or returns null when the seam would read
+	 * badly: a doubled letter ("Thornthorn", "Witchhazel" losing its break) or a root
+	 * already inside the prefix.
+	 */
+	private static String compoundWoodName(Random random, Hsv color) {
+		String[] prefixes = woodCompoundPrefixesFor(random, color);
+		String prefix = pick(random, prefixes);
+		String root = pick(random, WOOD_COMPOUND_ROOTS);
+		if (prefix.equals(root) || prefix.charAt(prefix.length() - 1) == root.charAt(0)) {
+			return null;
+		}
+		return prefix + root;
+	}
+
+	private static String woodMaterialModelName(Random random, Hsv color) {
 		float roll = random.nextFloat();
 		if (roll < 0.25F) {
 			return pick(random, WOOD_NOUNS);
 		}
 		if (roll < 0.72F) {
-			return descriptiveMaterialName(random, WOOD_ADJECTIVES, WOOD_NOUNS);
+			return descriptiveMaterialName(random, woodAdjectivesFor(random, color), WOOD_NOUNS);
 		}
 
-		return smoothJoin(pick(random, WOOD_COMPOUND_PREFIXES), pick(random, WOOD_COMPOUND_ROOTS));
+		return compoundWoodName(random, color);
+	}
+
+	private static String[] woodAdjectivesFor(Random random, Hsv color) {
+		if (color == null) return WOOD_ADJECTIVES;
+		if (random.nextFloat() < 0.55F) return WOOD_HABIT_ADJECTIVES;
+		return woodColorAdjectives(color);
+	}
+
+	private static String[] woodColorAdjectives(Hsv hsv) {
+		if (hsv.saturation() < 0.14F) {
+			if (hsv.value() >= 0.78F) return new String[] {"white", "ivory", "silver", "hoary"};
+			if (hsv.value() >= 0.45F) return new String[] {"gray", "silver", "ashen", "hoary"};
+			return new String[] {"black", "sable", "dusky", "ashen"};
+		}
+		if (hsv.value() < 0.25F) {
+			return new String[] {"black", "sable", "dusky"};
+		}
+		float h = hsv.hue();
+		if (h < 18.0F || h >= 335.0F) return new String[] {"red", "blood", "ember"};
+		if (h < 42.0F) return new String[] {"copper", "amber", "ember", "red"};
+		if (h < 70.0F) return new String[] {"amber", "golden", "copper"};
+		// Exotic green/blue/purple woods fall back to habitat/habit words rather than clashing warm colors
+		return WOOD_HABIT_ADJECTIVES;
+	}
+
+	private static String[] woodCompoundPrefixesFor(Random random, Hsv color) {
+		if (color == null) return WOOD_COMPOUND_PREFIXES;
+		if (random.nextFloat() < 0.65F) return WOOD_NEUTRAL_COMPOUND_PREFIXES;
+		if (color.saturation() < 0.14F) {
+			return color.value() >= 0.55F
+					? new String[] {"silver", "rime", "frost", "ghost"}
+					: new String[] {"black", "dusk", "gloom", "shade"};
+		}
+		if (color.value() < 0.28F) return new String[] {"black", "dusk", "night", "shade"};
+		float h = color.hue();
+		if (h < 22.0F || h >= 335.0F) return new String[] {"blood", "ember"};
+		if (h < 68.0F) return new String[] {"ember", "gold", "sun"};
+		return WOOD_NEUTRAL_COMPOUND_PREFIXES;
 	}
 
 	private static String descriptiveMaterialName(Random random, String[] adjectives, String[] nouns) {
@@ -158,34 +359,41 @@ public final class MaterialNames {
 		return pick(random, nouns);
 	}
 
+	/**
+	 * Rejects pairs that repeat themselves: the same word ("Ash Ash"), one containing the
+	 * other ("Ashen Ash"), or two words sharing a root ("Olive Olivine", "Marbled Marble",
+	 * "Glacial Glacier").
+	 */
 	private static boolean isAwkwardWordPair(String adjective, String noun) {
-		if (adjective.equals(noun) || adjective.endsWith(noun) || noun.endsWith(adjective)) {
+		if (adjective.equals(noun)
+				|| adjective.startsWith(noun) || noun.startsWith(adjective)
+				|| adjective.endsWith(noun) || noun.endsWith(adjective)) {
 			return true;
 		}
-
-		String adjectiveStem = adjective;
-
-		String substring = adjectiveStem.substring(0, adjectiveStem.length() - 2);
-
-		if (adjectiveStem.endsWith("ed") && adjectiveStem.length() > 4) {
-			adjectiveStem = substring;
-		} else if (adjectiveStem.endsWith("ic") && adjectiveStem.length() > 4) {
-			adjectiveStem = substring;
-		}
-
-		return adjectiveStem.length() >= 4 && noun.startsWith(adjectiveStem);
+		return adjective.length() >= 4 && noun.length() >= 4
+				&& adjective.regionMatches(0, noun, 0, 4);
 	}
 
 	private static boolean isValidMaterialModelName(String name, Family family) {
 		if (name == null || name.isBlank() || name.startsWith("_") || name.endsWith("_") || name.contains("__")) {
 			return false;
 		}
-		if (family != Family.WOOD) {
-			return true;
+		if (VANILLA_FAMILY_NAMES.contains(name)) {
+			return false;
+		}
+		if (family == Family.WOOD) {
+			for (String stoneWord : STONE_WORDS_IN_WOOD) {
+				if (name.contains(stoneWord)) {
+					return false;
+				}
+			}
 		}
 
 		for (String part : name.split("_")) {
-			if (isReservedWoodFormWord(part)) {
+			if (family == Family.STONE && VANILLA_STONE_WORDS.contains(part)) {
+				return false;
+			}
+			if (family == Family.WOOD && isReservedWoodFormWord(part)) {
 				return false;
 			}
 		}
@@ -311,17 +519,18 @@ public final class MaterialNames {
 		}
 
 		float hue = hsv.hue();
+		// Plain color words, since these stack with "Dark"/"Pale"/"Vivid" ("Vivid Verdant" read oddly)
 		if (hue < 12.0F || hue >= 345.0F) return "Crimson";
-		if (hue < 28.0F) return "Vermilion";
+		if (hue < 28.0F) return "Scarlet";
 		if (hue < 45.0F) return "Copper";
 		if (hue < 60.0F) return "Amber";
 		if (hue < 78.0F) return "Golden";
 		if (hue < 100.0F) return "Lime";
-		if (hue < 145.0F) return "Verdant";
+		if (hue < 145.0F) return "Green";
 		if (hue < 175.0F) return "Jade";
 		if (hue < 200.0F) return "Teal";
 		if (hue < 225.0F) return "Azure";
-		if (hue < 250.0F) return "Cobalt";
+		if (hue < 250.0F) return "Blue";
 		if (hue < 275.0F) return "Indigo";
 		if (hue < 300.0F) return "Violet";
 		if (hue < 325.0F) return "Magenta";

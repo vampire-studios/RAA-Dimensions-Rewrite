@@ -4,11 +4,15 @@
 	"package": "net.vampirestudios.geogenesis_dimensions.mixin",
 	"compatibilityLevel": "JAVA_21",
 	"mixins": [
+		"DataComponentInitializersAccessor",
 		"FeatureSorterMixin",
+		"FoliagePlacerTypeAccessor",
 		"RegistryLoadTaskMixin",
 		"ResourceManagerRegistryLoadTaskMixin",
 		"RuntimeResourcePackListResourcesMixin",
-		"ServerPacksSourceMixin"
+		"ServerPacksSourceMixin",
+		"TreeDecoratorTypeAccessor",
+		"TrunkPlacerTypeAccessor"
 	],
 	"client": [
 		"WorldOpenFlowsMixin"
